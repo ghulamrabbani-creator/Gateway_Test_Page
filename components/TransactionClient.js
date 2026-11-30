@@ -90,6 +90,7 @@ export default function TransactionClient({ pub, role, tokens }) {
   const amountStr = s.amount ?? '1.00';
   const amount = Number(amountStr);
   const saveCard = type === 'sale' || type === 'preauth' ? s.saveCard || 'none' : 'none';
+  const cybsTokenizeFirst = cybs && saveCard !== 'none' && s.cybsSaveMode === 'tokenizeFirst';
   const operation = type === 'sale' ? 'Pay' : type === 'preauth' ? 'PreAuthorize' : s.operation === 'PreAuthorize' ? 'PreAuthorize' : 'Pay';
   const auth = direct ? s.auth || '3ds' : s.auth === 'moto' ? 'moto' : '3ds';
 
@@ -292,7 +293,7 @@ export default function TransactionClient({ pub, role, tokens }) {
     setBusy('');
   }
 
-  const CY_STEP = { token: 'card token to the shop', setup: 'payer authentication setup', enrol: '3DS enrolment check + authorization', pay: 'authorization' };
+  const CY_STEP = { token: 'card token to the shop', tokenize: 'tokenize first (zero-amount check + TOKEN_CREATE)', setup: 'payer authentication setup', enrol: '3DS enrolment check + authorization', pay: 'authorization' };
   async function cyStep(step, extra = {}) {
     const r = await live.during(CY_STEP[step] || step, () => post(`/api/cybs/${encodeURIComponent(cy.ref)}/step`, { step, ...extra }));
     if (!r.ok) throw Object.assign(new Error(r.j.error || `${step} failed`), { payload: r.j });
@@ -309,6 +310,13 @@ export default function TransactionClient({ pub, role, tokens }) {
         const yyyy = String(exp.year).length === 2 ? `20${exp.year}` : String(exp.year);
         const token = await new Promise((resolve, reject) => microformRef.current.createToken({ expirationMonth: mm, expirationYear: yyyy }, (e, t) => (e ? reject(new Error(e.message || e.reason || 'Microform could not create a token')) : resolve(t))));
         await cyStep('token', { transientToken: token, expiry: { month: mm, year: yyyy } });
+        if (cybsTokenizeFirst) {
+          await live.gate('tokenize first (zero-amount check + TOKEN_CREATE)');
+          setStage('Tokenizing the card first…');
+          const tk = await cyStep('tokenize');
+          if (!tk.ok) throw Object.assign(new Error(tk.error || 'Tokenize first failed'), { payload: tk });
+          setStage(`Instrument identifier ${tk.ii}, network token ${tk.ntState || 'state not returned'}. Paying with it…`);
+        }
       }
       if (auth !== '3ds') { await live.gate('authorization (no 3-D Secure)'); setStage('Authorizing…'); await cyStep('pay'); return done(); }
       await live.gate('payer authentication setup');
@@ -448,6 +456,13 @@ export default function TransactionClient({ pub, role, tokens }) {
                 </Field>
               </div>
             )}
+            {cybs && saveCard !== 'none' && (
+              <div className="opt-row sub">
+                <Field label="CYBS token creation" hint={s.cybsSaveMode === 'tokenizeFirst' ? 'A zero-amount check with TOKEN_CREATE creates the instrument identifier first; 3DS and the payment then use the II with networkTokenOption prefer.' : 'TOKEN_CREATE rides on the payment itself (one call). That payment goes out as the card; later CIT/MIT use the network token.'}>
+                  <Seg value={s.cybsSaveMode || 'oneCall'} onChange={up('cybsSaveMode')} options={[['oneCall', 'In the payment (one call)'], ['tokenizeFirst', 'Tokenize first, then pay']]} />
+                </Field>
+              </div>
+            )}
             {mpgs && saveCard !== 'none' && (
               <div className="opt-row sub">
                 <Field label="MPGS token value" hint={s.mpgsTokenValue === 'mpgs' ? 'POST /token with no value; needs a repository that generates tokens.' : 'PUT /token/{value} with a Geidea-style value, as PGW does; needs a repository that accepts merchant-supplied tokens.'}>
@@ -583,7 +598,7 @@ export default function TransactionClient({ pub, role, tokens }) {
             <dt>Type</dt><dd>{tkType}</dd>
             <dt>Card</dt><dd>{tkCard}</dd>
             <dt>Authentication</dt><dd>{tkAuth}</dd>
-            {saveCard !== 'none' && (<><dt>Save card</dt><dd>{{ cit: 'For CIT', mit: 'For MIT', citmit: 'For CIT + MIT' }[saveCard]}{mpgs ? (s.mpgsTokenValue === 'mpgs' ? ', MPGS value' : ', Geidea value') : ''}</dd></>)}
+            {saveCard !== 'none' && (<><dt>Save card</dt><dd>{{ cit: 'For CIT', mit: 'For MIT', citmit: 'For CIT + MIT' }[saveCard]}{mpgs ? (s.mpgsTokenValue === 'mpgs' ? ', MPGS value' : ', Geidea value') : ''}{cybs ? (s.cybsSaveMode === 'tokenizeFirst' ? ', tokenize first' : ', in the payment') : ''}</dd></>)}
             {tkAgreement && (<><dt>{cybs ? 'Network txn ID' : 'Agreement'}</dt><dd className="mono">{tkAgreement}</dd></>)}
             {cybs && (<><dt>Decision Manager</dt><dd>{s.cybsSkipDm ? 'Skipped' : 'Runs'}</dd></>)}
             {type !== 'mit' && type !== 'save' && (<><dt>Reference</dt><dd className="mono">{mp?.ref || cy?.ref || merchantRef || 'Generated'}</dd></>)}
