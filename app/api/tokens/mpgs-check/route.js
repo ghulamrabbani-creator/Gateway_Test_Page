@@ -20,6 +20,7 @@ export async function POST(req) {
       const r = await getInstrumentIdentifier(t.env, t.token_id, t.order_ref, user);
       const tc = r.json?.tokenizedCard;
       const scheme = r.ok ? { found: true, value: t.token_id, provider: tc?.type ? ({ visa: 'VTS', mastercard: 'MDES' }[String(tc.type).toLowerCase()] || tc.type) : null, status: tc?.state || null, number: tc?.number || null, expiry: tc?.expirationMonth ? `${tc.expirationMonth}/${tc.expirationYear}` : null, repositoryId: 'CYBS TMS', iiState: r.json?.state } : { found: false, value: t.token_id, error: r.json?.errorInformation?.message || r.json?.message || r.error || `HTTP ${r.status}` };
+      if (t.scheme?.deletedAt) Object.assign(scheme, { deletedAt: t.scheme.deletedAt, afterDelete: t.scheme.afterDelete }); // R31: keep the delete record
       await db().from('tokens').update({ scheme, checked_at: new Date().toISOString() }).eq('id', t.id);
       return Response.json({ ok: r.ok, scheme, insights: responseInsights({ status: r.status, res_body: r.json, error: r.error }) });
     }

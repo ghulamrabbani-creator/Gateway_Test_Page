@@ -70,6 +70,16 @@ function SavedCard({ t, s, setS, onChanged, me, repeatOf }) {
     setS({ ...s, env: t.env, route: t.route || 'geidea', txType, [txType === 'mit' ? 'mitId' : 'citId']: t.id });
     router.push('/');
   }
+  // R31: delete the instrument identifier at CYBS; the card stays here so a CIT/MIT on the deleted II can be tested
+  async function deleteIi() {
+    const prod = t.env === 'production';
+    if (!window.confirm(`Delete instrument identifier ${t.token_id} at CYBS?${prod ? '\n\nThis is Production.' : ''}\n\nIt can't be undone. Every saved card with the same card number shares this II. The card stays listed here so you can try a CIT or MIT on it.`)) return;
+    setBusy('delete'); setResult(null);
+    const { ok, j } = await post('/api/tokens/cybs-delete', { id: t.id, confirmed: true });
+    setBusy('');
+    setResult(ok ? { note: `Deleted at CYBS (HTTP ${j.status}). Lookup afterwards: HTTP ${j.lookupStatus}.`, insights: j.lookupInsights } : { error: j.error || `Delete failed (HTTP ${j.status})`, insights: j.insights });
+    onChanged();
+  }
   async function remove() {
     if (!own && !window.confirm(`Remove ${t.created_by}'s card from the shop?`)) return;
     await fetch(`/api/tokens/${t.id}`, { method: 'DELETE' });
@@ -81,7 +91,7 @@ function SavedCard({ t, s, setS, onChanged, me, repeatOf }) {
       <CardFace t={t} />
       <div className="sc-body">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div className="row"><span className={`pill ${tone}`}>{st}</span>{repeatOf && <span className="pill warn">Repeat save · same token</span>}{!own && <span className="pill owner">Belongs to {t.created_by || 'nobody'}</span>}<span className="muted" style={{ fontSize: 13 }}>{t.env === 'production' ? 'Production' : t.env === 'staging' ? 'Staging' : 'Test'} · {isCybs ? 'CYBS direct' : isMpgs ? 'MPGS direct' : 'Geidea PGW'}</span></div>
+          <div className="row"><span className={`pill ${tone}`}>{st}</span>{repeatOf && <span className="pill warn">Repeat save · same token</span>}{isCybs && sc?.deletedAt && <span className="pill bad">II deleted at CYBS</span>}{!own && <span className="pill owner">Belongs to {t.created_by || 'nobody'}</span>}<span className="muted" style={{ fontSize: 13 }}>{t.env === 'production' ? 'Production' : t.env === 'staging' ? 'Staging' : 'Test'} · {isCybs ? 'CYBS direct' : isMpgs ? 'MPGS direct' : 'Geidea PGW'}</span></div>
           <button className="ghost small" onClick={remove}>Remove</button>
         </div>
         {t.note && <p className="sc-note">{t.note}</p>}
@@ -107,10 +117,13 @@ function SavedCard({ t, s, setS, onChanged, me, repeatOf }) {
           {canMit && <button onClick={() => openTxn('mit')}>Charge without the customer (MIT)</button>}
           {t.status !== 'ACTIVE' && !isMpgs && <button className="ghost" disabled={!!busy} onClick={check}>{busy === 'check' ? 'Checking…' : 'Check status with Geidea'}</button>}
           {isMpgs && !t.token_id && t.order_ref && <button disabled={!!busy} onClick={retryToken}>{busy === 'retry' ? 'Tokenizing…' : 'Retry token creation'}</button>}
+          {isCybs && own && t.token_id && !sc?.deletedAt && <button className="ghost" disabled={!!busy} onClick={deleteIi}>{busy === 'delete' ? 'Deleting at CYBS…' : 'Delete instrument identifier at CYBS'}</button>}
           {t.token_id && <button className="ghost" disabled={!!busy} onClick={checkScheme}>{busy === 'scheme' ? `Asking ${gwName}…` : `Check network token on ${gwName}`}</button>}
         </div>
         {!own && t.status === 'ACTIVE' && <p className="sc-note">Only {t.created_by} can pay with this card from New transaction. You can still check it here, or paste its token.</p>}
         {t.status === 'ACTIVE' && t.usage !== 'CIT' && !t.agreement_id && <p className="sc-note">No MIT agreement is stored for this card, so it can't be charged without the customer. Save a card during a Sale with Save the card set to For MIT.</p>}
+        {isCybs && sc?.deletedAt && <p className="sc-note">Instrument identifier deleted at CYBS {fmtDT(sc.deletedAt)}{sc.afterDelete ? ` (lookup after delete: HTTP ${sc.afterDelete.status}${sc.afterDelete.state ? `, state ${sc.afterDelete.state}` : ''}${sc.afterDelete.nt ? `, network token ${sc.afterDelete.nt}` : ''}${sc.afterDelete.error ? `, ${sc.afterDelete.error}` : ''})` : ''}. CIT and MIT still send it, to test the response.</p>}
+        {result?.note && <div className="msg">{result.note}</div>}
         {result?.error && <div className="msg bad">{result.error}</div>}
         {result?.ref && <p>MIT order <Link className="mono" href={`/orders/${result.ref}`}>{result.ref}</Link></p>}
         {result?.insights && <Insights items={result.insights} />}
