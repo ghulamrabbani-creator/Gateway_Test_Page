@@ -14,6 +14,7 @@ import { db } from '@/lib/db';
 import { encrypt, decrypt } from '@/lib/crypto';
 import { authSetup, payment, paymentInfo, patchCybs, recordTxn, getInstrumentIdentifier } from '@/lib/cybs';
 import { clientIp } from '@/lib/mpgs';
+import { assertTokenChecked } from '@/lib/tokenCheck';
 import { responseInsights } from '@/lib/insights';
 
 export async function POST(req, { params }) {
@@ -34,6 +35,7 @@ export async function POST(req, { params }) {
 
     if (!cy.savedIi && !cy.tt) throw new HttpError(400, 'Card not captured yet.');
     if (cy.paymentId && step !== 'setup') throw new HttpError(409, 'Payment already authorized. Open the order to see it.');
+    assertTokenChecked(row, cy.savedIi);
     const saving = !cy.savedIi && s.saveCard && s.saveCard !== 'none';
     const tokenizeFirst = saving && s.cybsSaveMode === 'tokenizeFirst';
     const dm = s.cybsSkipDm ? ['DECISION_SKIP'] : [];

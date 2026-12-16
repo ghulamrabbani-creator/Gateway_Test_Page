@@ -4,6 +4,7 @@ import { requireUser, assertEnvAllowed, errorResponse, HttpError } from '@/lib/a
 import { getConfig, baseUrlFrom } from '@/lib/config';
 import { getOrderRow } from '@/lib/orders';
 import { initiateAuth, authenticatePayer, patchMpgs, clientIp } from '@/lib/mpgs';
+import { assertTokenChecked } from '@/lib/tokenCheck';
 import { responseInsights } from '@/lib/insights';
 
 export async function POST(req, { params }) {
@@ -14,6 +15,7 @@ export async function POST(req, { params }) {
     await assertEnvAllowed(user, row.env);
     const { step, browser } = await req.json();
     const m = row.options?.mpgs || {};
+    assertTokenChecked(row, m.savedToken);
     const token = m.savedToken || undefined;
     const agreement = row.agreement_id ? { id: row.agreement_id, type: String(row.agreement_type || 'Unscheduled').toUpperCase() } : undefined;
 

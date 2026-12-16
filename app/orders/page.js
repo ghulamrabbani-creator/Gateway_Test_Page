@@ -51,7 +51,7 @@ export default async function Orders({ searchParams }) {
                 <td>{brandOf(o) ? <span className={`brand brand-${brandOf(o)}`}>{BRAND[brandOf(o)] || brandOf(o)}</span> : <span className="muted">—</span>}{cardFor(o) && <div className="muted cardref" title={cardFor(o).token_id || ''}>{cardFor(o).order_ref === o.ref ? 'saved' : 'used'} card {last4(cardFor(o))} · {cardFor(o).created_by}</div>}</td>
                 <td>{[o.customer?.firstName, o.customer?.lastName].filter(Boolean).join(' ') || '—'}</td>
                 <td>{o.currency} {Number(o.amount).toFixed(2)}</td>
-                <td>{o.operation === 'Pay' ? 'Sale' : 'Pre-auth'}{o.options?.mit ? ' · MIT' : o.options?.tokenId ? ' · CIT token' : ''}{o.options?.saveCard && o.options.saveCard !== 'none' ? ` · save ${o.options.saveCard.toUpperCase()}` : ''}{o.options?.auth === 'moto' ? ' · MOTO' : ''}</td>
+                <td>{o.operation === 'Pay' ? 'Sale' : o.operation === 'SaveCard' ? 'Token only' : 'Pre-auth'}{o.options?.mit ? ' · MIT' : o.options?.tokenId ? ' · CIT token' : ''}{o.options?.saveCard && o.options.saveCard !== 'none' ? ` · save ${o.options.saveCard.toUpperCase()}` : ''}{o.options?.auth === 'moto' ? ' · MOTO' : ''}</td>
                 <td><span className={`pill ${o.env === 'production' ? 'warn' : ''}`}>{o.env}</span></td>
                 <td><span className={`pill ${tone(o.status)}`}>{o.detailed_status || o.status}</span></td>
                 <td className="muted">{fmtDT(o.created_at)} · {o.created_by}</td>

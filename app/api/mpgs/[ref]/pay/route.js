@@ -4,6 +4,7 @@ import { requireUser, assertEnvAllowed, errorResponse, HttpError } from '@/lib/a
 import { db } from '@/lib/db';
 import { getOrderRow } from '@/lib/orders';
 import { payOrAuthorize, tokenizeSession, retrieveOrder, syncMpgsOrder, patchMpgs, cardFromMpgs } from '@/lib/mpgs';
+import { assertTokenChecked } from '@/lib/tokenCheck';
 import { responseInsights } from '@/lib/insights';
 
 
@@ -18,6 +19,7 @@ export async function POST(req, { params }) {
     const m = row.options?.mpgs || {};
     if (m.payTxnId) throw new HttpError(409, `Payment already sent (${m.payTxnId}). Open the order to see the result.`);
 
+    assertTokenChecked(row, m.savedToken);
     const s = row.options || {};
     const threeDs = s.auth === '3ds' && !withoutAuth;
     const rec = m.authResult?.recommendation;

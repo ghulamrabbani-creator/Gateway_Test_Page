@@ -65,6 +65,7 @@ export default function TransactionClient({ pub, role, tokens }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState(null);
   const [result, setResult] = useState(null);
+  const [check, setCheck] = useState(null);
   const [dropin, setDropin] = useState(false);
   const [mp, setMp] = useState(null);
   const [cy, setCy] = useState(null);
@@ -84,7 +85,7 @@ export default function TransactionClient({ pub, role, tokens }) {
   const mpgs = route === 'mpgs';
   const cybs = route === 'cybs';
   const direct = mpgs || cybs;
-  const types = TYPES.filter(([k]) => k !== 'save' || route === 'geidea');
+  const types = TYPES.map((t) => (t[0] === 'save' && direct ? ['save', 'Create token', 'Tokenize only, no payment'] : t));
   const type = types.some(([k]) => k === (s.txType || 'sale')) ? s.txType || 'sale' : 'sale';
   const ccys = Array.from(new Set(['AED', ...(pub.currencies || [])]));
   const amountStr = s.amount ?? '1.00';
@@ -103,19 +104,22 @@ export default function TransactionClient({ pub, role, tokens }) {
   const mitSel = s.mitId === 'manual' && manualOk ? 'manual' : mitCards.find((t) => String(t.id) === String(s.mitId)) || null;
   const citToken = citSel === 'manual' ? (s.manualToken || '').trim() : citSel?.token_id || '';
   const citCardText = citSel && citSel !== 'manual' ? cardText(citSel) : '';
+  // R32: ask the gateway about a saved token before authentication (CIT) or the charge (MIT)
+  const tokenCheck = direct && (type === 'cit' || type === 'mit') ? s.tokenCheck || 'off' : 'off';
+  const checkRule = s.tokenCheckRule === 'nt' ? 'nt' : 'gateway';
   const needsAgreement = !cybs && (saveCard === 'mit' || saveCard === 'citmit');
   const nameMode = s.merchantNameMode || (s.showMerchantName === false ? 'hide' : 'mid');
 
   // What the existing checkout APIs expect (they read token fields from settings)
   function sendSettings() {
-    const base = { ...s, route, operation, auth, saveCard, showMerchantName: nameMode !== 'hide', merchantNameText: nameMode === 'custom' ? (s.merchantNameText || '').trim() : '', tokenId: '', mpgsToken: '', mpgsCard: '', mpgsAgreementId: '', cybsIi: '', cybsCard: '', cybsExpiry: null };
+    const base = { ...s, tokenCheck, tokenCheckRule: checkRule, route, operation, auth, saveCard, showMerchantName: nameMode !== 'hide', merchantNameText: nameMode === 'custom' ? (s.merchantNameText || '').trim() : '', tokenId: '', mpgsToken: '', mpgsCard: '', mpgsAgreementId: '', cybsIi: '', cybsCard: '', cybsExpiry: null };
     if (type !== 'cit') return base;
     if (cybs) return { ...base, cybsIi: citToken, cybsCard: citCardText, cybsExpiry: citSel?.card?.expiry || null };
     if (mpgs) return { ...base, mpgsToken: citToken, mpgsCard: citCardText };
     return { ...base, tokenId: citToken };
   }
 
-  useEffect(() => { setMp(null); setCy(null); setErr(null); setResult(null); setStage(''); setDropin(false); live.reset(); }, [route, env, type, s.citId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setMp(null); setCy(null); setErr(null); setResult(null); setCheck(null); setStage(''); setDropin(false); live.reset(); }, [route, env, type, s.citId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Geidea PGW (HPP) ----------
   async function payGeidea() {
@@ -176,7 +180,7 @@ export default function TransactionClient({ pub, role, tokens }) {
       if (!confirmed) return;
     }
     setBusy('pay'); setErr(null); setResult(null);
-    const body = { confirmed, env, amount: amountStr, currency: s.currency, operation };
+    const body = { confirmed, tokenCheck, tokenCheckRule: checkRule, env, amount: amountStr, currency: s.currency, operation };
     live.reset();
     const { ok, j } = await live.during(`merchant charge (${ROUTES[route]})`, () => cybs
       ? post('/api/tokens/cybs-mit', { ...body, iiId: token, expiry: t?.card?.expiry, ntid: agr, skipDm: !!s.cybsSkipDm })
@@ -185,18 +189,43 @@ export default function TransactionClient({ pub, role, tokens }) {
       : post('/api/tokens/mit', { ...body, tokenId: token, agreementId: agr, agreementType: agrType }));
     if (j.ref) await live.track(j.ref);
     setBusy('');
-    if (ok) setResult({ ref: j.ref, insights: j.insights }); else setErr({ error: j.error, insights: j.insights, ref: j.ref });
+    if (ok) setResult({ ref: j.ref, insights: j.insights, check: j.check }); else setErr({ error: j.error, insights: j.insights, ref: j.ref });
+    router.refresh();
+  }
+
+  // R32: token inquiry right after the session is created with a token. False = stopped (error already shown).
+  async function precheck(ref) {
+    if (tokenCheck === 'off') return true;
+    await live.gate('token inquiry (is the saved token still active?)');
+    const { ok, j } = await live.during('token inquiry', () => post('/api/tokens/precheck', { ref }));
+    if (!ok) { setErr({ ...j, ref }); return false; }
+    setCheck(j.result);
+    return true;
+  }
+
+  // R32: create a token on its own (no payment)
+  const startToken = (gateway) => live.during(gateway === 'mpgs' ? 'Create session (MPGS)' : 'Capture context (CYBS Microform)', () => post('/api/tokens/create', { step: 'start', env, gateway, currency: s.currency, tokenValue: s.mpgsTokenValue, method: s.cybsTokenMethod, skipDm: !!s.cybsSkipDm, customer: c }));
+  async function finishToken(ref, extra = {}) {
+    await live.gate('create the token');
+    setStage('Creating the token…');
+    const { ok, j } = await live.during('token creation + inquiry', () => post('/api/tokens/create', { step: 'finish', ref, ...extra }));
+    setBusy(''); setStage('');
+    if (!ok) { setErr({ ...j, ref }); return; }
+    setMp(null); setCy(null); microformRef.current = null;
+    setResult({ ref: j.ref, created: j.token, insights: j.insights });
     router.refresh();
   }
 
   // ---------- MPGS direct: Hosted Session ----------
   async function startMpgs() {
-    setBusy('session'); setErr(null); setFieldErr({});
+    setBusy('session'); setErr(null); setFieldErr({}); setResult(null); setCheck(null);
     try {
-      const ref = merchantRef.trim() || genRef('mpgs');
-      live.track(ref);
-      const { ok, j } = await live.during('Create session (MPGS)', () => post('/api/mpgs/checkout', { settings: sendSettings(), customer: c, amount, merchantRef: ref, agreementId: needsAgreement ? agreementId : '' }));
+      const ref = type === 'save' ? '' : merchantRef.trim() || genRef('mpgs');
+      if (ref) live.track(ref); else live.reset();
+      const { ok, j } = type === 'save' ? await startToken('mpgs') : await live.during('Create session (MPGS)', () => post('/api/mpgs/checkout', { settings: sendSettings(), customer: c, amount, merchantRef: ref, agreementId: needsAgreement ? agreementId : '' }));
       if (!ok) { setErr(j); setBusy(''); return; }
+      if (j.tokenOnly) await live.track(j.ref);
+      else if (!(await precheck(j.ref))) { setBusy(''); return; }
       setMp({ ...j, ready: false });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       await loadScript(j.sessionJs, () => !!window.PaymentSession);
@@ -230,6 +259,7 @@ export default function TransactionClient({ pub, role, tokens }) {
       setBusy(''); setStage('');
       return;
     }
+    if (j.tokenOnly) return finishToken(j.ref).catch((e) => { setErr({ error: e.message }); setBusy(''); setStage(''); });
     const done = () => { window.location.href = `/mpgs/complete?ref=${encodeURIComponent(j.ref)}`; };
     if (auth !== '3ds') return done();
     try {
@@ -259,14 +289,16 @@ export default function TransactionClient({ pub, role, tokens }) {
 
   // ---------- CYBS direct: Microform v2 + payer authentication ----------
   async function startCybs() {
-    setBusy('session'); setErr(null);
+    setBusy('session'); setErr(null); setResult(null); setCheck(null);
     try {
-      const ref = merchantRef.trim() || genRef('cybs');
-      live.track(ref);
-      const { ok, j } = await live.during('Capture context (CYBS Microform)', () => post('/api/cybs/checkout', { settings: sendSettings(), customer: c, amount, merchantRef: ref }));
+      const ref = type === 'save' ? '' : merchantRef.trim() || genRef('cybs');
+      if (ref) live.track(ref); else live.reset();
+      const { ok, j } = type === 'save' ? await startToken('cybs') : await live.during('Capture context (CYBS Microform)', () => post('/api/cybs/checkout', { settings: sendSettings(), customer: c, amount, merchantRef: ref }));
       if (!ok) { setErr(j); setBusy(''); return; }
+      if (j.tokenOnly) await live.track(j.ref);
+      if (j.savedCard && !(await precheck(j.ref))) { setBusy(''); return; }
       if (j.savedCard) { setCy({ ref: j.ref, savedCard: true, ready: true }); setBusy(''); return; }
-      setCy({ ref: j.ref, ready: false });
+      setCy({ ref: j.ref, ready: false, tokenOnly: !!j.tokenOnly });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       let lib = 'https://flex.cybersource.com/microform/bundle/v2.0/flex-microform.min.js', integrity;
       try {
@@ -309,6 +341,7 @@ export default function TransactionClient({ pub, role, tokens }) {
         const mm = String(exp.month).padStart(2, '0');
         const yyyy = String(exp.year).length === 2 ? `20${exp.year}` : String(exp.year);
         const token = await new Promise((resolve, reject) => microformRef.current.createToken({ expirationMonth: mm, expirationYear: yyyy }, (e, t) => (e ? reject(new Error(e.message || e.reason || 'Microform could not create a token')) : resolve(t))));
+        if (cy.tokenOnly) return await finishToken(cy.ref, { transientToken: token, expiry: { month: mm, year: yyyy } });
         await cyStep('token', { transientToken: token, expiry: { month: mm, year: yyyy } });
         if (cybsTokenizeFirst) {
           await live.gate('tokenize first (zero-amount check + TOKEN_CREATE)');
@@ -373,11 +406,11 @@ export default function TransactionClient({ pub, role, tokens }) {
   }
 
   // ---------- ticket ----------
-  const tkType = { sale: 'Sale', preauth: 'Pre-auth', cit: operation === 'Pay' ? 'Token CIT, sale' : 'Token CIT, pre-auth', mit: operation === 'Pay' ? 'Token MIT, sale' : 'Token MIT, pre-auth', save: 'Save card, no charge' }[type];
+  const tkType = { sale: 'Sale', preauth: 'Pre-auth', cit: operation === 'Pay' ? 'Token CIT, sale' : 'Token CIT, pre-auth', mit: operation === 'Pay' ? 'Token MIT, sale' : 'Token MIT, pre-auth', save: direct ? 'Create token, no payment' : 'Save card, no charge' }[type];
   const tkCard = type === 'cit' ? (citSel === 'manual' ? (citToken ? `Token ${citToken.slice(0, 10)}…` : 'Paste a token') : citSel ? cardText(citSel) || citSel.token_id.slice(0, 10) : 'Pick a card')
     : type === 'mit' ? (mitSel === 'manual' ? ((s.manualToken || '').trim() ? `Token ${s.manualToken.trim().slice(0, 10)}…` : 'Paste a token') : mitSel ? cardText(mitSel) || mitSel.token_id.slice(0, 10) : 'Pick a card')
     : 'New card';
-  const tkAuth = type === 'mit' ? 'None (merchant initiated)' : type === 'save' ? 'Set by the card form' : { '3ds': '3-D Secure', none: 'No 3DS', moto: 'MOTO' }[auth];
+  const tkAuth = type === 'mit' ? 'None (merchant initiated)' : type === 'save' ? (direct ? 'None (no payment)' : 'Set by the card form') : { '3ds': '3-D Secure', none: 'No 3DS', moto: 'MOTO' }[auth];
   const tkAgreement = type === 'mit' ? (mitSel === 'manual' ? s.manualAgreementId : mitSel?.agreement_id) : needsAgreement ? agreementId || 'Generated' : '';
   const blockers = [
     !(amount > 0) && type !== 'save' && 'Enter an amount above zero.',
@@ -387,8 +420,8 @@ export default function TransactionClient({ pub, role, tokens }) {
     route === 'mpgs' && !mpgsReady && 'MPGS direct is not set up for this environment (Admin).',
     route === 'cybs' && !cybsReady && 'CYBS direct is not set up for this environment (Admin).',
   ].filter(Boolean);
-  const label = type === 'save' ? 'Open card form' : type === 'mit' ? `Charge ${s.currency} ${(amount || 0).toFixed(2)}` : direct ? (cybs && type === 'cit' ? 'Continue with saved card' : 'Continue to card details') : `Pay ${s.currency} ${(amount || 0).toFixed(2)}`;
-  const act = type === 'save' ? saveGeidea : type === 'mit' ? chargeMit : mpgs ? startMpgs : cybs ? startCybs : payGeidea;
+  const label = type === 'save' ? (direct ? 'Continue to card details' : 'Open card form') : type === 'mit' ? `Charge ${s.currency} ${(amount || 0).toFixed(2)}` : direct ? (cybs && type === 'cit' ? 'Continue with saved card' : 'Continue to card details') : `Pay ${s.currency} ${(amount || 0).toFixed(2)}`;
+  const act = type === 'save' && !direct ? saveGeidea : type === 'mit' ? chargeMit : mpgs ? startMpgs : cybs ? startCybs : payGeidea;
 
   return (
     <>
@@ -505,7 +538,32 @@ export default function TransactionClient({ pub, role, tokens }) {
             </div>
           </>)}
 
-          {type === 'save' && (
+          {direct && (type === 'cit' || type === 'mit') && (
+            <div className="opt-row">
+              <Field label={type === 'cit' ? 'Token inquiry before authentication' : 'Token inquiry before the charge'} hint={{ off: 'Current flow: no inquiry.', stop: 'Asks the gateway first. If the token is not active, the order stops there and nothing is sent.', observe: 'Asks the gateway first and records the answer, then carries on whatever it says. Use it to compare the inquiry with what authentication and payment return.' }[tokenCheck]}>
+                <Seg value={tokenCheck} onChange={up('tokenCheck')} options={[['off', 'Off', started], ['stop', 'Stop if not active', started], ['observe', 'Check only', started]]} />
+              </Field>
+              {tokenCheck !== 'off' && (
+                <Field label="What has to be active" hint={checkRule === 'nt' ? (mpgs ? 'Inquiry sent on MPGS v100, which documents the network token status.' : 'Reads the instrument identifier state and tokenizedCard.state.') : mpgs ? 'MPGS token status only, on the API version set in Admin. This is the rule PGW is building.' : 'Instrument identifier state only. This is the rule PGW is building.'}>
+                  <Seg value={checkRule} onChange={up('tokenCheckRule')} options={[['gateway', 'Gateway token', started], ['nt', 'Gateway and network token', started]]} />
+                </Field>
+              )}
+            </div>
+          )}
+
+          {type === 'save' && mpgs && (
+            <Field label="MPGS token value" hint={s.mpgsTokenValue === 'mpgs' ? 'POST /token with no value; needs a repository that generates tokens.' : 'PUT /token/{value} with a Geidea-style value, as PGW does; needs a repository that accepts merchant-supplied tokens.'}>
+              <Seg value={s.mpgsTokenValue || 'geidea'} onChange={up('mpgsTokenValue')} options={[['geidea', 'Geidea sends it (PGW flow)', started], ['mpgs', 'MPGS generates it', started]]} />
+            </Field>
+          )}
+          {type === 'save' && cybs && (
+            <Field label="How CYBS creates it" hint={s.cybsTokenMethod === 'verify' ? 'A zero-amount payment call with TOKEN_CREATE. The issuer sees a card check. Also returns the network transaction ID an MIT needs.' : 'POST /tms/v2/tokenize with the Microform token. No authorization is sent. New on this bench, not yet tried on this MID.'}>
+              <Seg value={s.cybsTokenMethod || 'tms'} onChange={up('cybsTokenMethod')} options={[['tms', 'Tokenize API (no authorization)', started], ['verify', 'Zero-amount check', started]]} />
+            </Field>
+          )}
+          {type === 'save' && direct && <p className="hint">The card goes into {mpgs ? 'MPGS' : 'CYBS'}-hosted fields. The new token is looked up once straight away, then kept in Saved cards for customer payments (CIT).{env === 'production' ? ' This is Production: a real token is created.' : ''}</p>}
+
+          {type === 'save' && !direct && (
             <p className="hint" style={{ marginTop: 0 }}>Opens the Geidea card form without charging anything and saves the card for customer payments (CIT). To save a card for merchant charges, run a Sale with Save the card set to For MIT: the agreement comes from that payment.</p>
           )}
         </section>
@@ -577,7 +635,7 @@ export default function TransactionClient({ pub, role, tokens }) {
                 <Field label="Callback URL" hint="Sent as callbackUrl in the session. Blank = this shop's /api/callback. Any other URL: callbacks go there, not to the shop's Callbacks page."><input className="mono" placeholder="https://gateway-test-page-drab.vercel.app/api/callback" value={s.callbackUrl || ''} onChange={(e) => up('callbackUrl')(e.target.value.trim())} style={{ minWidth: 420 }} /></Field>
               </div>
             </>)}
-            {(type === 'mit' || type === 'save') && <p className="hint">{type === 'mit' ? 'No customer, reference or page options: the merchant charge is sent straight to the gateway.' : 'Geidea\'s save-card session takes no page options (body: currency and callback only), so the form uses its defaults.'}</p>}
+            {(type === 'mit' || type === 'save') && <p className="hint">{type === 'mit' ? 'No customer, reference or page options: the merchant charge is sent straight to the gateway.' : direct ? 'Token creation takes no payment options.' : 'Geidea\'s save-card session takes no page options (body: currency and callback only), so the form uses its defaults.'}</p>}
           </div>
         </details>
       </div>
@@ -600,6 +658,7 @@ export default function TransactionClient({ pub, role, tokens }) {
             <dt>Authentication</dt><dd>{tkAuth}</dd>
             {saveCard !== 'none' && (<><dt>Save card</dt><dd>{{ cit: 'For CIT', mit: 'For MIT', citmit: 'For CIT + MIT' }[saveCard]}{mpgs ? (s.mpgsTokenValue === 'mpgs' ? ', MPGS value' : ', Geidea value') : ''}{cybs ? (s.cybsSaveMode === 'tokenizeFirst' ? ', tokenize first' : ', in the payment') : ''}</dd></>)}
             {tkAgreement && (<><dt>{cybs ? 'Network txn ID' : 'Agreement'}</dt><dd className="mono">{tkAgreement}</dd></>)}
+            {tokenCheck !== 'off' && (<><dt>Token inquiry</dt><dd>{check ? check.text : `${tokenCheck === 'stop' ? 'Stop if not active' : 'Check only'}${checkRule === 'nt' ? ', with network token' : ''}`}</dd></>)}
             {cybs && (<><dt>Decision Manager</dt><dd>{s.cybsSkipDm ? 'Skipped' : 'Runs'}</dd></>)}
             {type !== 'mit' && type !== 'save' && (<><dt>Reference</dt><dd className="mono">{mp?.ref || cy?.ref || merchantRef || 'Generated'}</dd></>)}
           </dl>
@@ -620,6 +679,7 @@ export default function TransactionClient({ pub, role, tokens }) {
           {mpgs && mp && (
             <div className="tk-form">
               <h2>{mp.cvvOnly ? 'Confirm CVV' : 'Card details'}</h2>
+              {check && !check.ok && <div className="msg warn">{check.text} Carrying on because the inquiry is set to check only.</div>}
               {!mp.cvvOnly && (<>
                 {hf('mp-number', 'Card number', 'cardNumber')}
                 <div className="grid g3">
@@ -631,8 +691,8 @@ export default function TransactionClient({ pub, role, tokens }) {
               </>)}
               {mp.cvvOnly && hf('mp-csc', `CVV for ${citCardText || 'the saved card'}`, 'securityCode', { maxWidth: 180 })}
               <div className="row" style={{ marginTop: 14 }}>
-                <button className="tk-go" onClick={submitCard} disabled={!mp.ready || !!busy}>{!mp.ready ? 'Loading card form…' : busy === 'pay' ? 'Working…' : `Pay ${s.currency} ${amount.toFixed(2)}`}</button>
-                <button className="ghost" onClick={() => { setMp(null); live.reset(); setBusy(''); setStage(''); }} disabled={busy === 'pay' && !live.pause}>Start over</button>
+                <button className="tk-go" onClick={submitCard} disabled={!mp.ready || !!busy}>{!mp.ready ? 'Loading card form…' : busy === 'pay' ? 'Working…' : mp.tokenOnly ? 'Create token' : `Pay ${s.currency} ${amount.toFixed(2)}`}</button>
+                <button className="ghost" onClick={() => { setMp(null); setCheck(null); live.reset(); setBusy(''); setStage(''); }} disabled={busy === 'pay' && !live.pause}>Start over</button>
               </div>
             </div>
           )}
@@ -640,6 +700,7 @@ export default function TransactionClient({ pub, role, tokens }) {
           {cybs && cy && (
             <div className="tk-form">
               <h2>{cy.savedCard ? 'Saved card' : 'Card details'}</h2>
+              {check && !check.ok && <div className="msg warn">{check.text} Carrying on because the inquiry is set to check only.</div>}
               {cy.savedCard ? <p className="hint">Instrument identifier <span className="mono">{citToken}</span>, expiry {citSel?.card?.expiry?.month ? `${citSel.card.expiry.month}/${citSel.card.expiry.year}` : 'not set'}. No CVV.</p> : (<>
                 <label className="f">Card number</label><div id="cy-number" className="mf-field" />
                 <div className="grid g3">
@@ -649,8 +710,8 @@ export default function TransactionClient({ pub, role, tokens }) {
                 </div>
               </>)}
               <div className="row" style={{ marginTop: 14 }}>
-                <button className="tk-go" onClick={submitCybs} disabled={!cy.ready || !!busy || (!cy.savedCard && !(exp.month && exp.year))}>{!cy.ready ? 'Loading card form…' : busy === 'pay' ? 'Working…' : `Pay ${s.currency} ${amount.toFixed(2)}`}</button>
-                <button className="ghost" onClick={() => { setCy(null); live.reset(); setBusy(''); setStage(''); }} disabled={busy === 'pay' && !live.pause}>Start over</button>
+                <button className="tk-go" onClick={submitCybs} disabled={!cy.ready || !!busy || (!cy.savedCard && !(exp.month && exp.year))}>{!cy.ready ? 'Loading card form…' : busy === 'pay' ? 'Working…' : cy.tokenOnly ? 'Create token' : `Pay ${s.currency} ${amount.toFixed(2)}`}</button>
+                <button className="ghost" onClick={() => { setCy(null); setCheck(null); live.reset(); setBusy(''); setStage(''); }} disabled={busy === 'pay' && !live.pause}>Start over</button>
               </div>
             </div>
           )}
@@ -669,6 +730,8 @@ export default function TransactionClient({ pub, role, tokens }) {
           {result && (
             <div className="tk-result">
               {result.ref && !('saved' in result) && <p>Order <Link className="mono" href={`/orders/${result.ref}`}>{result.ref}</Link></p>}
+              {result.created && <div className="msg good">Token created: <span className="mono">{result.created}</span>. It is in <Link href="/cards">Saved cards</Link>.</div>}
+              {result.check && <p className="hint">Token inquiry: {result.check.text}</p>}
               {'saved' in result && <div className={`msg ${result.saved ? 'good' : 'warn'}`}>{result.saved ? <>Card saved. See it in <Link href="/cards">Saved cards</Link>.</> : 'The card form closed without saving.'}</div>}
               {result.insights && <Insights items={result.insights} />}
             </div>

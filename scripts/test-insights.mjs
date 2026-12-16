@@ -162,4 +162,23 @@ assert.match(pick(ins, 'credential').value, /VTS/);
 ins = cybsInsights({ id: '3', status: 'AUTHORIZED', submitTimeUtc: 'x', consumerAuthenticationInformation: { eciRaw: '05', paresStatus: 'Y', specificationVersion: '2.2.0' }, paymentInformation: { card: { type: '001' } }, processorInformation: { responseCode: '00', approvalCode: '1' } });
 assert.equal(pick(ins, 'liability').value, 'Shifted to issuer');
 
+// 14. R32: token inquiry states and the before-authentication verdict
+const { readToken, tokenVerdict } = await import('../lib/tokenState.js');
+const v = (gw, r, rule) => tokenVerdict(readToken(gw, r), rule).code;
+const mp = (o) => ({ ok: true, status: 200, json: { result: 'SUCCESS', token: 'A', status: 'VALID', ...o } });
+assert.equal(v('mpgs', mp({ schemeToken: { provider: 'VTS' } })), 'ACTIVE');
+assert.equal(v('mpgs', mp({ status: 'INVALID' })), 'TOKEN_NOT_ACTIVE');
+assert.equal(v('mpgs', mp({ schemeToken: { provider: 'VTS', status: 'SUSPENDED' } })), 'NT_IGNORED');
+assert.equal(v('mpgs', mp({ schemeToken: { provider: 'VTS', status: 'SUSPENDED' } }), 'nt'), 'NT_NOT_ACTIVE');
+assert.equal(v('mpgs', mp({ schemeToken: { status: 'PROVISIONING' } }), 'nt'), 'ACTIVE');
+assert.equal(v('mpgs', { ok: false, status: 400, json: { result: 'ERROR', error: { cause: 'INVALID_REQUEST', explanation: 'Token not found' } } }), 'NOT_FOUND');
+for (const status of [0, 401, 429, 500]) assert.equal(v('mpgs', { ok: false, status, json: null, error: status ? null : 'fetch failed' }), 'CHECK_FAILED');
+const cyT = (state, nt) => ({ ok: true, status: 200, json: { id: '7', state, tokenizedCard: nt && { state: nt } } });
+assert.equal(v('cybs', cyT('ACTIVE', 'ACTIVE'), 'nt'), 'ACTIVE');
+assert.equal(v('cybs', cyT('CLOSED', 'ACTIVE')), 'TOKEN_NOT_ACTIVE');
+assert.equal(v('cybs', cyT('ACTIVE', 'SUSPENDED'), 'nt'), 'NT_NOT_ACTIVE');
+assert.equal(v('cybs', { ok: false, status: 404, json: { errors: [{ message: 'Token not found' }] } }), 'NOT_FOUND');
+assert.equal(pick(responseInsights({ status: 200, res_body: { result: 'SUCCESS', repositoryId: 'R', token: 'A', status: 'VALID', schemeToken: { provider: 'VTS', status: 'SUSPENDED' } } }), 'credential').tone, 'bad');
+assert.equal(pick(responseInsights({ status: 200, res_body: { responses: [{ resource: 'instrumentIdentifier', httpStatus: 201, id: '704' }] } }), 'token').value, '704');
+
 console.log('All insights and signature checks passed');

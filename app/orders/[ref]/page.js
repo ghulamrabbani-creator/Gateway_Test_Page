@@ -32,7 +32,7 @@ export default async function OrderPage({ params }) {
     <div>
       <p><Link href="/orders">← Orders</Link></p>
       <h1 className="mono">{row.ref}</h1>
-      <p className="sub">{row.currency} {Number(row.amount).toFixed(2)} · {row.operation === 'Pay' ? 'Sale' : 'Pre-authorization'} · {row.env} · created {fmtDT(row.created_at)} by {row.created_by}</p>
+      <p className="sub">{row.currency} {Number(row.amount).toFixed(2)} · {row.operation === 'Pay' ? 'Sale' : row.operation === 'SaveCard' ? 'Token creation, no payment' : 'Pre-authorization'} · {row.env} · created {fmtDT(row.created_at)} by {row.created_by}</p>
       {cybs && <div className="msg warn">CYBS direct order (MID {cy.merchantId || '—'}): it was sent straight to CyberSource, so PGW has no order for it and does not federate it to APEX.</div>}
       {mpgs && <div className="msg warn">MPGS direct order (MID {m.merchantId || '—'}, API v{m.version || '—'}): it was sent straight to MPGS, so PGW has no order for it and does not federate it to APEX.</div>}
       {row.options?.external && <div className="msg warn">Imported with Order lookup: this order was not created by this shop{row.options.importedFrom ? ` (its callback goes to ${row.options.importedFrom})` : ''}. Actions here still act on the real order.</div>}
@@ -60,6 +60,7 @@ export default async function OrderPage({ params }) {
               {o && (<><div>Card on file</div><div>{o.cardOnFile ? 'Yes' : 'No'}{o.agreementId ? <> · agreement <span className="mono">{o.agreementId}</span> ({o.agreementType || '—'})</> : ' · no agreement on the PGW order'}{o.isPayWithToken ? ' · paid with a saved token' : ''}</div></>)}
               {o?.parentOrderId && (<><div>Parent order (PGW)</div><div className="mono">{o.parentOrderId}</div></>)}
             </>)}
+            {row.options?.tokenCheckResult && (<><div>Token inquiry before payment</div><div>{row.options.tokenCheckResult.text}{row.options.tokenCheckResult.blocked ? ' Stopped here.' : row.options.tokenCheckResult.ok ? '' : ' Carried on anyway (check-only mode).'}</div></>)}
             <div>Authorized</div><div>{row.currency} {authorized.toFixed(2)}</div>
             <div>Captured</div><div>{row.currency} {captured.toFixed(2)}</div>
             <div>Refunded</div><div>{row.currency} {refunded.toFixed(2)}</div>
