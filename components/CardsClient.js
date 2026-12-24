@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSettings } from '@/lib/clientState';
 import Insights from './Insights';
+import MccCheck from './MccCheck';
 import { fmtDT } from '@/lib/time';
 
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => ({})) }));
@@ -162,6 +163,7 @@ export default function CardsClient({ tokens, pub, role, me, all }) {
         )}
       </div>
       <p className="sub">{all ? 'Every user\'s saved cards, with the owner on each. ' : <>Cards saved by your own transactions (signed in as <b>{me}</b>). </>}Cards saved as Geidea tokens or, through MPGS direct, as MPGS tokens. Check a card's network token, or start a customer payment (CIT) or merchant charge (MIT) with it on the New transaction page.</p>
+      <MccCheck pub={pub} role={role} tokens={tokens.filter((t) => t.created_by === me)} env={s.env} route={s.route || 'geidea'} />
 
       <div>
         {!tokens.length && <div className="card"><p style={{ margin: 0 }}>No saved cards yet for this user. On <Link href="/">New transaction</Link>, run a Sale with Save the card on, or pick Save card.</p></div>}

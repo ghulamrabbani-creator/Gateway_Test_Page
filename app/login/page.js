@@ -13,6 +13,7 @@ export default function Login() {
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setErr(j.error || 'Sign-in failed');
+    try { sessionStorage.setItem('mcc_prompt', '1'); } catch {} // R33: the MCC check opens once after sign-in
     window.location.href = '/';
   }
   return (

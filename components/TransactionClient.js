@@ -9,6 +9,7 @@ import Insights from '@/components/Insights';
 import { genRef, genAgreement } from '@/lib/refs';
 import { useLiveLog } from '@/lib/liveLog';
 import LiveLog, { PauseBar } from '@/components/LiveLog';
+import MccCheck from '@/components/MccCheck';
 
 function loadScript(src, ready) {
   return new Promise((resolve, reject) => {
@@ -425,6 +426,7 @@ export default function TransactionClient({ pub, role, tokens }) {
 
   return (
     <>
+      <MccCheck pub={pub} role={role} tokens={tokens} env={env} route={route} prompt />
       <section className="ctx" aria-label="Where the transaction goes">
         <div className="ctx-group">
           <span className="ctx-label">Environment</span>

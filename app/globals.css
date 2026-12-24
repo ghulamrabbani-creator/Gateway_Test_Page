@@ -283,3 +283,23 @@ button.tk-go:hover { background: var(--accent); border-color: var(--accent); fil
 .pausebar.compact { margin: 12px 0 0; padding: 10px 12px; }
 .pausebar.compact .pb-text { font-size: 13px; }
 .stepmode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+
+/* R33: MCC check */
+.mcc { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+button.rainbow { font-weight: 700; font-size: 15px; color: #fff; border: 0; padding: 12px 22px; background: linear-gradient(90deg, #c81d25, #b93a08, #8f5a00, #15803d, #0e7490, #1d4ed8, #7e22ce, #c81d25, #b93a08, #8f5a00, #15803d, #0e7490, #1d4ed8, #7e22ce, #c81d25) 0 0 / 200% 100%; animation: rainbow 8s linear infinite; }
+@keyframes rainbow { to { background-position: -200% 0; } }
+.mcc-last { font-size: 14px; color: var(--muted); }
+.mcc-last.bad { color: var(--bad); } .mcc-last.good { color: var(--good); }
+.mcc-dlg { width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 0; border: 0; border-top: 8px solid; border-image: linear-gradient(90deg, #c81d25, #b93a08, #8f5a00, #15803d, #0e7490, #1d4ed8, #7e22ce) 1; background: #fff; color: var(--ink); }
+.mcc-dlg::backdrop { background: rgba(22, 32, 43, .6); }
+.mcc-in { padding: 22px 24px 24px; }
+.mcc-in h2 { font-size: 22px; margin-bottom: 6px; }
+.mcc-in p { margin: 0 0 6px; }
+.mcc-in span.f { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin: 14px 0 6px; }
+.mcc-res { display: flex; gap: 18px; align-items: center; margin-top: 16px; padding: 14px 16px; border-radius: var(--r); background: var(--good-bg); }
+.mcc-res.bad { background: var(--bad-bg); }
+.mcc-code { font: 600 34px/1 var(--mono); color: var(--good); } .mcc-res.bad .mcc-code { color: var(--bad); }
+.mcc-res p { font-size: 14px; margin: 4px 0 0; }
+.mcc-act { margin-top: 18px; }
+@media (max-width: 520px) { .mcc-res { flex-direction: column; align-items: flex-start; gap: 10px; } .mcc > .rainbow { width: 100%; justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { button.rainbow { animation: none; } }

@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:insights": "node --no-warnings scripts/test-insights.mjs"
+    "test:insights": "node --no-warnings scripts/test-insights.mjs",
+    "test:mcc": "node --no-warnings scripts/test-mcc.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
