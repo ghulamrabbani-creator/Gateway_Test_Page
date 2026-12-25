@@ -8,13 +8,17 @@
     "build": "next build",
     "start": "next start",
     "test:insights": "node --no-warnings scripts/test-insights.mjs",
-    "test:mcc": "node --no-warnings scripts/test-mcc.mjs"
+    "test:mcc": "node --no-warnings scripts/test-mcc.mjs",
+    "test:payglocal": "node --no-warnings scripts/test-payglocal.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
+    "jose": "5.9.6",
     "next": "14.2.35",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
-  "engines": { "node": ">=18.18" }
+  "engines": {
+    "node": ">=18.18"
+  }
 }

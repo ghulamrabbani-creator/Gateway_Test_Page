@@ -5,6 +5,71 @@ import { fmtDT, fmtD } from '@/lib/time';
 
 const ENVS = [['test', 'Test'], ['staging', 'Staging'], ['production', 'Production']];
 
+// R34: PayGlocal keys and settings (UAT). Private key encrypted on save, never shown again.
+function PayGlocalPanel({ pg, urls }) {
+  const router = useRouter();
+  const s0 = pg.settings;
+  const [s, setS] = useState({ ...s0, childMids: (s0.childMids || []).join(', ') });
+  const [k, setK] = useState({ privateKey: '', pubcert: '', webhookCert: '' });
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const f = (key) => (e) => setS({ ...s, [key]: e.target.value });
+  async function save() {
+    setBusy(true); setMsg(null);
+    const r = await fetch('/api/admin/payglocal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: s, ...k }) });
+    const j = await r.json().catch(() => ({}));
+    setBusy(false);
+    setMsg(r.ok ? { tone: 'good', text: 'Saved.' } : { tone: 'bad', text: j.error || 'Save failed' });
+    if (r.ok) { setK({ privateKey: '', pubcert: '', webhookCert: '' }); router.refresh(); }
+  }
+  const saved = (on) => (on ? `Saved${pg.updatedAt ? `, updated ${fmtD(pg.updatedAt)}` : ''}. Leave blank to keep.` : 'Not set: paste the whole file, BEGIN and END lines included.');
+  return (
+    <div className="grid g2">
+      <div className="card">
+        <h2>PayGlocal UAT <span className="pill">sandbox</span></h2>
+        <p className="sub" style={{ marginBottom: 0 }}>Keys come from PayGlocal's dashboard (GCC) → Key Management. Keep the .pem file only on your laptop; paste it here once.</p>
+        <label className="f">API host</label>
+        <input className="mono" value={s.host} onChange={f('host')} />
+        <p className="hint">Guide v1.1.0: https://api.uat.payglocal.com. PayGlocal's SDK and public docs: https://api.uat.payglocal.in.</p>
+        <label className="f">API path prefix</label>
+        <input className="mono" value={s.apiPrefix} onChange={f('apiPrefix')} />
+        <p className="hint">Guide v1.1.0 (INReach): /gl/v1/inreach. Public docs: /gl/v1.</p>
+        <div className="grid g2">
+          <div><label className="f">Parent (portfolio) MID</label><input className="mono" value={s.parentMid} onChange={f('parentMid')} /></div>
+          <div><label className="f">Transacting (child) MIDs, comma-separated</label><input className="mono" value={s.childMids} onChange={f('childMids')} /></div>
+          <div><label className="f">Private key ID (from the .pem file name)</label><input className="mono" value={s.privateKid} onChange={f('privateKid')} placeholder="kId-…" /></div>
+          <div><label className="f">Certificate key ID (from the certificate file name)</label><input className="mono" value={s.pubKid} onChange={f('pubKid')} placeholder="kId-…" /></div>
+        </div>
+        <label className="f">Private key (PVT-KEY, .pem)</label>
+        <textarea rows={4} value={k.privateKey} onChange={(e) => setK({ ...k, privateKey: e.target.value })} placeholder={saved(pg.privateKeySet)} />
+        <label className="f">PayGlocal certificate (PUBCERT): encrypts requests, verifies callbacks</label>
+        <textarea rows={4} value={k.pubcert} onChange={(e) => setK({ ...k, pubcert: e.target.value })} placeholder={saved(pg.pubcertSet)} />
+        <label className="f">Webhook JWS key (optional, GCC → Key Management → Webhook JWS Keys)</label>
+        <textarea rows={3} value={k.webhookCert} onChange={(e) => setK({ ...k, webhookCert: e.target.value })} placeholder={saved(pg.webhookCertSet)} />
+      </div>
+      <div className="card">
+        <h2>How requests are signed</h2>
+        <p className="hint" style={{ marginTop: 0 }}>Body: JWE (RSA-OAEP-256 + A128CBC-HS256) with the certificate. Header x-gl-token-external: JWS (RS256) over SHA-256 of the JWE, with the private key. Content-Type text/plain. As in PayGlocal's PHP SDK.</p>
+        <label className="f">MID in issued-by and x-gl-merchantId</label>
+        <select value={s.signAs} onChange={f('signAs')}><option value="child">Transacting (child) MID</option><option value="parent">Parent MID</option></select>
+        <div className="grid g2">
+          <div><label className="f">Parent MID parameter name</label><input className="mono" value={s.kidMidName} onChange={f('kidMidName')} /></div>
+          <div><label className="f">Send it in</label><select value={s.kidMidPlace} onChange={f('kidMidPlace')}><option value="both">HTTP and JWS headers</option><option value="http">HTTP header only</option><option value="jws">JWS header only</option><option value="off">Not sent</option></select></div>
+        </div>
+        <p className="hint">Guide v1.1.0 writes gl-kid-mid; the earlier guide x-gl-kid-mid. Only sent on child MID calls.</p>
+        <label className="f">Get Status: what the JWS digests (not documented)</label>
+        <select value={s.statusDigest} onChange={f('statusDigest')}><option value="path">Request path</option><option value="url">Full URL</option><option value="empty">Empty string</option></select>
+        <label className="f">Public base URL for callback and webhook (blank = this site)</label>
+        <input className="mono" value={s.callbackBase} onChange={f('callbackBase')} placeholder="https://gateway-test-page-drab.vercel.app" />
+        <h3>URLs</h3>
+        <div className="kv mono" style={{ fontSize: 12 }}><div>Callback</div><div>{urls.callback}</div><div>Webhook</div><div>{urls.webhook}</div></div>
+        <div className="row" style={{ marginTop: 16 }}><button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save PayGlocal'}</button></div>
+        {msg && <div className={`msg ${msg.tone}`}>{msg.text}</div>}
+      </div>
+    </div>
+  );
+}
+
 function UsersPanel({ users, cardCount }) {
   const router = useRouter();
   const [n, setN] = useState({ username: '', password: '', role: 'tester' });
@@ -55,9 +120,9 @@ function UsersPanel({ users, cardCount }) {
   );
 }
 
-export default function AdminForm({ cfg, creds, callbackUrl, returnUrl, users = [], cardCount = {} }) {
+export default function AdminForm({ cfg, creds, callbackUrl, returnUrl, users = [], cardCount = {}, pg, pgUrls, initialTab }) {
   const router = useRouter();
-  const [tab, setTab] = useState('creds');
+  const [tab, setTab] = useState(['creds', 'urls', 'general', 'users', 'payglocal'].includes(initialTab) ? initialTab : 'creds');
   const [envs, setEnvs] = useState(cfg.envs);
   const [c, setC] = useState(Object.fromEntries(ENVS.map(([e]) => [e, { publicKey: creds[e].publicKey, apiPassword: '', mpgsPassword: '', cybsKeyId: creds[e].cybsKeyId, cybsSecret: '' }])));
   const [g, setG] = useState({ allowDemoOnProduction: cfg.allowDemoOnProduction, offerMoto: cfg.offerMoto, motoExtra: cfg.motoExtra, currencies: cfg.currencies, merchantName: cfg.merchantName, publicBaseUrl: cfg.publicBaseUrl, prodMaxAmount: cfg.prodMaxAmount, prodDailyPayments: cfg.prodDailyPayments });
@@ -80,7 +145,7 @@ export default function AdminForm({ cfg, creds, callbackUrl, returnUrl, users = 
       <h1>Admin</h1>
       <p className="sub">UAE only. Passwords are stored encrypted and never sent back to the browser.</p>
       {!cfg.adminPasswordSet && <div className="msg warn">You are signed in with ADMIN_INITIAL_PASSWORD. Set an admin password under Users.</div>}
-      <div className="tabs">{T('creds', 'Credentials')}{T('urls', 'Endpoints')}{T('general', 'General')}{T('users', 'Users')}</div>
+      <div className="tabs">{T('creds', 'Credentials')}{T('urls', 'Endpoints')}{T('general', 'General')}{T('users', 'Users')}{T('payglocal', 'PayGlocal')}</div>
 
       {tab === 'creds' && (
         <div className="grid g3">
@@ -164,8 +229,10 @@ export default function AdminForm({ cfg, creds, callbackUrl, returnUrl, users = 
         </div>
       )}
 
-      <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : tab === 'users' ? 'Save built-in passwords' : 'Save all settings'}</button></div>
-      {msg && <div className={`msg ${msg.tone}`}>{msg.text}</div>}
+      {tab === 'payglocal' && <PayGlocalPanel pg={pg} urls={pgUrls} />}
+
+      {tab !== 'payglocal' && <div className="row"><button onClick={save} disabled={busy}>{busy ? 'Saving…' : tab === 'users' ? 'Save built-in passwords' : 'Save all settings'}</button></div>}
+      {tab !== 'payglocal' && msg && <div className={`msg ${msg.tone}`}>{msg.text}</div>}
     </div>
   );
 }

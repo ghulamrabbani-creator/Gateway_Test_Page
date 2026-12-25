@@ -56,3 +56,10 @@ Database tables already exist in Supabase (`supabase/schema.sql` is the copy). `
 - 3DS: `POST /risk/v1/authentication-setups` → Cardinal device data collection → `POST /pts/v2/payments` with `actionList CONSUMER_AUTHENTICATION` (frictionless authorizes) → challenge (step-up iframe, returns to `/api/cybs/3ds-return`) → payments with `VALIDATE_CONSUMER_AUTHENTICATION`.
 - Save card: `TOKEN_CREATE` + `actionTokenTypes [instrumentIdentifier]` on the authorizing call; first CIT `credentialStoredOnFile true`. Repeat CIT: instrument identifier + expiry, `storedCredentialUsed`, `networkTokenOption prefer`, no CVV. MIT: initiator merchant, `previousTransactionId` = first CIT NTID, optional `DECISION_SKIP`.
 - Capture `/pts/v2/payments/{id}/captures`, refund `/payments|captures/{id}/refunds`, void `/{payments|captures|refunds}/{id}/voids`, auth reversal `/payments/{id}/reversals`. CYBS has no order object, so the shop keeps a ledger in `orders.options.cybs.txns`.
+
+## PayGlocal UAT (R34)
+- Home page (`/`) has a tile per integration; the header switcher moves between Cards (`/transaction`, unchanged) and PayGlocal (`/payglocal`).
+- Admin → PayGlocal: API host and prefix (guide v1.1.0: `https://api.uat.payglocal.com` + `/gl/v1/inreach`), parent and child MIDs, private key ID, certificate key ID, private key (encrypted), PayGlocal certificate, optional Webhook JWS key. Table `partner_credentials`.
+- Signing as PayGlocal's PHP SDK: body JWE (RSA-OAEP-256, A128CBC-HS256) with the certificate; header `x-gl-token-external` JWS (RS256) over Base64(SHA-256(JWE)); `Content-Type: text/plain`. Get Status signs the path by default (undocumented; switch per call on the order page).
+- Callback `/api/payglocal/callback` (open): verifies `x-gl-token` with the certificate, then calls Get Status. Webhook `/api/payglocal/webhook` (open): logs headers and body, checks any JWS it finds.
+- `npm run test:payglocal` checks the crypto against a simulated PayGlocal server.

@@ -54,7 +54,7 @@ export default function MpgsComplete({ refId, amount, auth, paid, initiate, auth
       {res?.token && <div className="msg good">Card saved as MPGS token <span className="mono">{res.token}</span>. See <Link href="/cards">Saved cards</Link>.</div>}
       {res?.insights && <div className="card"><h2>Key insights</h2><Insights items={res.insights} /></div>}
       <PauseBar live={live} compact />
-      {(res || paid) && <div className="row"><Link className="btn" href={`/orders/${encodeURIComponent(refId)}`}>Manage order and see API calls</Link><Link className="btn ghost" href="/">New payment</Link></div>}
+      {(res || paid) && <div className="row"><Link className="btn" href={`/orders/${encodeURIComponent(refId)}`}>Manage order and see API calls</Link><Link className="btn ghost" href="/transaction">New payment</Link></div>}
       <LiveLog live={live} stepMode={!!s.stepMode} />
     </div>
   );

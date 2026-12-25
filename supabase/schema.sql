@@ -18,3 +18,6 @@ create table users (username text primary key check (username ~ '^[a-z0-9._-]{3,
 alter table users enable row level security;
 create index tokens_owner_idx on tokens (created_by, created_at desc);
 create index tokens_token_idx on tokens (token_id);
+-- R34 (25-Dec-2026): keys and settings for partner integrations (PayGlocal first). Private keys AES-256-GCM (lib/crypto.js).
+create table partner_credentials (provider text not null, env text not null, settings jsonb not null default '{}'::jsonb, private_key_enc text, pubcert text, webhook_cert text, updated_at timestamptz default now(), primary key (provider, env));
+alter table partner_credentials enable row level security;

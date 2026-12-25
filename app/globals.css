@@ -303,3 +303,25 @@ button.rainbow { font-weight: 700; font-size: 15px; color: #fff; border: 0; padd
 .mcc-act { margin-top: 18px; }
 @media (max-width: 520px) { .mcc-res { flex-direction: column; align-items: flex-start; gap: 10px; } .mcc > .rainbow { width: 100%; justify-content: center; } }
 @media (prefers-reduced-motion: reduce) { button.rainbow { animation: none; } }
+
+/* R34: integration switcher in the header + Home tiles */
+header.top .switch { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid #3a4a5c; border-radius: 7px; margin-right: 4px; }
+header.top .switch a { padding: 4px 12px; font-size: 13px; font-weight: 500; border: 0; border-radius: 4px; color: #b9c4d0; }
+header.top .switch a:hover { color: #fff; text-decoration: none; background: #243241; }
+header.top .switch a.on { background: #fff; color: var(--ink); }
+header.top a.here { color: #fff; border-bottom-color: #4d6fe0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
+.tile { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 20px; color: var(--ink); min-height: 196px; }
+a.tile:hover { text-decoration: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.tile .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tile h2 { margin: 0; font-size: 20px; }
+.tile p { margin: 0; color: var(--muted); font-size: 14px; }
+.tile .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.tile .chips span { font-size: 12px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 1px 9px; color: var(--ink); background: var(--paper); }
+.tile.later { background: transparent; border-style: dashed; color: var(--muted); }
+.tile.later h2 { color: var(--muted); }
+.tile .go { font-size: 14px; font-weight: 500; color: var(--accent); }
+.pill.route-payglocal { background: #efe7fb; color: #5b2ca0; }
+.omit { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.omit label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.omit input { width: auto; }

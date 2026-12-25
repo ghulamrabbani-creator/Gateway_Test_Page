@@ -33,7 +33,7 @@ export default async function Return({ searchParams }) {
         <h2>Key insights</h2>
         <Insights items={ins} empty="Nothing to show until Geidea returns the order." />
       </div>
-      <div className="row"><Link className="btn" href={`/orders/${row.ref}`}>Manage order and see API calls</Link><Link className="btn ghost" href="/">Back to shop</Link></div>
+      <div className="row"><Link className="btn" href={`/orders/${row.ref}`}>Manage order and see API calls</Link><Link className="btn ghost" href="/transaction">Back to shop</Link></div>
       <OrderLog refId={row.ref} />
     </div>
   );

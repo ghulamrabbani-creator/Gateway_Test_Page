@@ -1,5 +1,5 @@
 import './globals.css';
-import Link from 'next/link';
+import HeaderNav from '@/components/HeaderNav';
 import { currentUser } from '@/lib/auth';
 import { RELEASE, COMMIT } from '@/lib/release';
 
@@ -19,14 +19,7 @@ export default function RootLayout({ children }) {
         {user && (
           <header className="top">
             <div className="bar">
-              <Link href="/" className="logo">Gateway test bench</Link>
-              <Link href="/">New transaction</Link>
-              <Link href="/cards">Saved cards</Link>
-              <Link href="/orders">Orders</Link>
-              <Link href="/tokens">Token inquiry</Link>
-              <Link href="/lookup">Lookup</Link>
-              <Link href="/callbacks">Callbacks</Link>
-              {user.role === 'admin' && <Link href="/admin">Admin</Link>}
+              <HeaderNav isAdmin={user.role === 'admin'} />
               <span className="spacer" />
               <span className="release" title={`Release ${RELEASE}, commit ${COMMIT}`}>{RELEASE} {COMMIT}</span>
               <span className="who">Signed in as {user.user}</span>

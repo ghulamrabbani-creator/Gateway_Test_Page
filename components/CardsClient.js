@@ -69,7 +69,7 @@ function SavedCard({ t, s, setS, onChanged, me, repeatOf }) {
   // R19: payments start on the Transaction page with this card picked
   function openTxn(txType) {
     setS({ ...s, env: t.env, route: t.route || 'geidea', txType, [txType === 'mit' ? 'mitId' : 'citId']: t.id });
-    router.push('/');
+    router.push('/transaction');
   }
   // R31: delete the instrument identifier at CYBS; the card stays here so a CIT/MIT on the deleted II can be tested
   async function deleteIi() {
@@ -166,7 +166,7 @@ export default function CardsClient({ tokens, pub, role, me, all }) {
       <MccCheck pub={pub} role={role} tokens={tokens.filter((t) => t.created_by === me)} env={s.env} route={s.route || 'geidea'} />
 
       <div>
-        {!tokens.length && <div className="card"><p style={{ margin: 0 }}>No saved cards yet for this user. On <Link href="/">New transaction</Link>, run a Sale with Save the card on, or pick Save card.</p></div>}
+        {!tokens.length && <div className="card"><p style={{ margin: 0 }}>No saved cards yet for this user. On <Link href="/transaction">New transaction</Link>, run a Sale with Save the card on, or pick Save card.</p></div>}
         {active.map((t) => <SavedCard key={t.id} t={t} s={s} setS={setS} me={me} repeatOf={repeatOf(t)} onChanged={() => router.refresh()} />)}
         {other.length > 0 && <h2 style={{ marginTop: 24 }}>Not ready</h2>}
         {other.map((t) => <SavedCard key={t.id} t={t} s={s} setS={setS} me={me} repeatOf={repeatOf(t)} onChanged={() => router.refresh()} />)}
