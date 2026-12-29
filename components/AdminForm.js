@@ -197,10 +197,10 @@ export default function AdminForm({ cfg, creds, callbackUrl, returnUrl, users = 
           <label className="f">Demo users on Production</label>
           <select value={String(g.allowDemoOnProduction)} onChange={(e) => setG({ ...g, allowDemoOnProduction: e.target.value === 'true' })}><option value="false">Blocked (admin only)</option><option value="true">Allowed</option></select>
           <div className="grid g2">
-            <div><label className="f">Production: max amount per payment / capture / MIT</label><input type="number" step="0.01" min="0" value={g.prodMaxAmount} onChange={(e) => setG({ ...g, prodMaxAmount: e.target.value })} /></div>
-            <div><label className="f">Production: max new payments per day (Dubai time)</label><input type="number" min="0" value={g.prodDailyPayments} onChange={(e) => setG({ ...g, prodDailyPayments: e.target.value })} /></div>
+            <div><label className="f">Staging and Production: max amount per payment / capture / MIT</label><input type="number" step="0.01" min="0" value={g.prodMaxAmount} onChange={(e) => setG({ ...g, prodMaxAmount: e.target.value })} /></div>
+            <div><label className="f">Staging and Production, each: max new payments per day (Dubai time)</label><input type="number" min="0" value={g.prodDailyPayments} onChange={(e) => setG({ ...g, prodDailyPayments: e.target.value })} /></div>
           </div>
-          <p className="muted" style={{ fontSize: 12 }}>Enforced on the server for every route. Production refunds, voids and MITs also ask for confirmation.</p>
+          <p className="muted" style={{ fontSize: 12 }}>Enforced on the server for every route. Staging and Production refunds, voids and MITs also ask for confirmation.</p>
           <label className="f">Offer MOTO at checkout</label>
           <select value={String(g.offerMoto)} onChange={(e) => setG({ ...g, offerMoto: e.target.value === 'true' })}><option value="false">No</option><option value="true">Yes</option></select>
           <p className="muted" style={{ fontSize: 12 }}>MOTO sessions send initiatedBy "moto". Geidea Support must enable MOTO on the MID per environment, otherwise Create Session fails with 110 / 019.</p>

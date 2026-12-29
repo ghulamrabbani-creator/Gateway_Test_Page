@@ -1,6 +1,7 @@
 'use client';
 // R19: one Transaction page replaces Shop + Checkout. Left: the builder (context, transaction type, options for that
 // type only, folded extras). Right: the ticket (amount, what will be sent, the action, card form, 3DS and the result).
+import { isLiveMoney } from '@/lib/env';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -153,7 +154,7 @@ export default function TransactionClient({ pub, role, tokens }) {
   async function saveGeidea() {
     setBusy('pay'); setErr(null); setResult(null);
     try {
-      const { ok, j } = await live.during('Create save-card session (Geidea)', () => post('/api/tokens/save', { env, usage: 'CIT', currency: s.currency || 'AED' }));
+      const { ok, j } = await live.during('Create save-card session (Geidea)', () => post('/api/tokens/save', { env, usage: 'CIT', currency: s.currency || 'AED', callbackUrl: s.callbackUrl || undefined }));
       if (j.ref) await live.track(j.ref);
       if (!ok) { setErr({ error: j.error, insights: j.insights }); setBusy(''); return; }
       await live.gate('open the Geidea card form');
@@ -176,8 +177,8 @@ export default function TransactionClient({ pub, role, tokens }) {
     const agr = manual ? (s.manualAgreementId || '').trim() : t?.agreement_id;
     const agrType = manual ? s.manualAgreementType || 'Unscheduled' : t?.agreement_type || 'Unscheduled';
     let confirmed = false;
-    if (env === 'production') {
-      confirmed = window.confirm(`Charge ${s.currency} ${amount.toFixed(2)} to ${manual ? `token ${token.slice(0, 8)}…` : cardText(t) || 'this card'} without the customer?\n\nThis is Production: real money.`);
+    if (isLiveMoney(env)) {
+      confirmed = window.confirm(`Charge ${s.currency} ${amount.toFixed(2)} to ${manual ? `token ${token.slice(0, 8)}…` : cardText(t) || 'this card'} without the customer?\n\nThis is ${env === 'staging' ? 'Staging, connected to the live gateway' : 'Production'}: real money.`);
       if (!confirmed) return;
     }
     setBusy('pay'); setErr(null); setResult(null);
@@ -187,7 +188,7 @@ export default function TransactionClient({ pub, role, tokens }) {
       ? post('/api/tokens/cybs-mit', { ...body, iiId: token, expiry: t?.card?.expiry, ntid: agr, skipDm: !!s.cybsSkipDm })
       : mpgs
       ? post('/api/tokens/mpgs-mit', { ...body, token, agreementId: agr, agreementType: agrType })
-      : post('/api/tokens/mit', { ...body, tokenId: token, agreementId: agr, agreementType: agrType }));
+      : post('/api/tokens/mit', { ...body, callbackUrl: s.callbackUrl || undefined, tokenId: token, agreementId: agr, agreementType: agrType }));
     if (j.ref) await live.track(j.ref);
     setBusy('');
     if (ok) setResult({ ref: j.ref, insights: j.insights, check: j.check }); else setErr({ error: j.error, insights: j.insights, ref: j.ref });
@@ -431,7 +432,7 @@ export default function TransactionClient({ pub, role, tokens }) {
         <div className="ctx-group">
           <span className="ctx-label">Environment</span>
           <div className="bigseg" role="radiogroup" aria-label="Environment">
-            {[['test', 'Test', 'Test credentials'], ['staging', 'Staging', 'Pre-production'], ['production', 'Production', prodLocked ? 'Admin only' : 'Real money', prodLocked]].map(([k, l, sub, dis]) => (
+            {[['test', 'Test', 'Test credentials'], ['staging', 'Staging', 'Real money'], ['production', 'Production', prodLocked ? 'Admin only' : 'Real money', prodLocked]].map(([k, l, sub, dis]) => (
               <button type="button" role="radio" aria-checked={env === k} key={k} disabled={dis} className={`big env-${k} ${env === k ? 'on' : ''}`} onClick={() => up('env')(k)}><span className="big-l">{l}</span><span className="big-s">{sub}</span></button>
             ))}
           </div>
@@ -632,9 +633,11 @@ export default function TransactionClient({ pub, role, tokens }) {
                 <Field label="Order items" hint="Sends one item for the full amount in order.items (Tabby / Tamara need items)."><Seg value={!!s.sendItems} onChange={up('sendItems')} options={[[false, 'Off'], [true, 'Send']]} /></Field>
                 <Field label="Fee program indicator" hint="processingInformation.feeProgramIndicator, e.g. AE3. Blank = not sent."><input className="mono" maxLength={3} placeholder="AE3" value={s.feeProgram || ''} onChange={(e) => up('feeProgram')(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} style={{ width: 120 }} /></Field>
               </div>
+            </>)}
+            {!direct && (<>
               <h3>Callback</h3>
               <div className="opt-row">
-                <Field label="Callback URL" hint="Sent as callbackUrl in the session. Blank = this shop's /api/callback. Any other URL: callbacks go there, not to the shop's Callbacks page."><input className="mono" placeholder="https://gateway-test-page-drab.vercel.app/api/callback" value={s.callbackUrl || ''} onChange={(e) => up('callbackUrl')(e.target.value.trim())} style={{ minWidth: 420 }} /></Field>
+                <Field label="Callback URL" hint="Sent as callbackUrl on every Geidea PGW call from this browser: payment, saved card, MIT, capture, void and refund. Blank = this shop's /api/callback. Any other URL: callbacks go there, not to the shop's Callbacks page."><input className="mono" placeholder="https://gateway-test-page-drab.vercel.app/api/callback" value={s.callbackUrl || ''} onChange={(e) => up('callbackUrl')(e.target.value.trim())} style={{ minWidth: 420 }} /></Field>
               </div>
             </>)}
             {(type === 'mit' || type === 'save') && <p className="hint">{type === 'mit' ? 'No customer, reference or page options: the merchant charge is sent straight to the gateway.' : direct ? 'Token creation takes no payment options.' : 'Geidea\'s save-card session takes no page options (body: currency and callback only), so the form uses its defaults.'}</p>}
@@ -646,7 +649,7 @@ export default function TransactionClient({ pub, role, tokens }) {
         <div className="tk-paper">
           <div className="tk-head">
             <span>{ROUTES[route]}</span>
-            <span className={`tk-env ${env}`}>{ENVS[env]}{env === 'production' ? ', real money' : ''}</span>
+            <span className={`tk-env ${env}`}>{ENVS[env]}{isLiveMoney(env) ? ', real money' : ''}</span>
           </div>
           {type !== 'save' ? (
             <label className="tk-amount">

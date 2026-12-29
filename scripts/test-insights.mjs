@@ -181,4 +181,24 @@ assert.equal(v('cybs', { ok: false, status: 404, json: { errors: [{ message: 'To
 assert.equal(pick(responseInsights({ status: 200, res_body: { result: 'SUCCESS', repositoryId: 'R', token: 'A', status: 'VALID', schemeToken: { provider: 'VTS', status: 'SUSPENDED' } } }), 'credential').tone, 'bad');
 assert.equal(pick(responseInsights({ status: 200, res_body: { responses: [{ resource: 'instrumentIdentifier', httpStatus: 201, id: '704' }] } }), 'token').value, '704');
 
+// 15. R35: PGW networkTokenDetails per transaction
+const D = { isNetworkToken: true, tokenProvider: 'VTS', maskedTokenNumber: '4120130000000000', tokenExpiryMonth: null, tokenExpiryYear: null, paymentAccountReference: 'P1' };
+const ntOrd = (...tx) => orderInsights({ status: 'Success', detailedStatus: 'Paid', currency: 'AED', isPayWithToken: true, paymentMethod: { type: 'card' }, transactions: tx });
+ins = ntOrd({ type: 'Authentication', status: 'Success' }, { type: 'Pay', status: 'Success', networkTokenDetails: D }, { type: 'Refund', status: 'Success', networkTokenDetails: { ...D } });
+assert.equal(pick(ins, 'credential').value, 'Scheme (network) token');
+assert.equal(pick(ins, 'nt0').value, 'Network token (VTS)');
+assert.equal(pick(ins, 'nt1').tone, 'good');
+ins = ntOrd({ type: 'Pay', status: 'Success', networkTokenDetails: D }, { type: 'Refund', status: 'Success', networkTokenDetails: { ...D, paymentAccountReference: 'P2' } });
+assert.equal(pick(ins, 'nt1').tone, 'bad'); assert.match(pick(ins, 'nt1').note, /paymentAccountReference/);
+ins = ntOrd({ type: 'Pay', status: 'Success', networkTokenDetails: D }, { type: 'Refund', status: 'Success', networkTokenDetails: null });
+assert.equal(pick(ins, 'nt1').tone, 'bad');
+ins = ntOrd({ type: 'Pay', status: 'Success', networkTokenDetails: { ...D, isNetworkToken: false, tokenProvider: null } });
+assert.equal(pick(ins, 'credential').value, 'Geidea token (card on file)'); assert.equal(pick(ins, 'nt0').value, 'Not a network token');
+ins = ntOrd({ type: 'Pay', status: 'Success', networkTokenDetails: null });
+assert.equal(pick(ins, 'nt0').value, 'null');
+ins = ntOrd({ type: 'Pay', status: 'Success' });
+assert.equal(pick(ins, 'nt').value, 'Not in this response');
+const { isLiveMoney } = await import('../lib/env.js');
+assert.deepEqual(['test', 'staging', 'production'].map(isLiveMoney), [false, true, true]);
+
 console.log('All insights and signature checks passed');

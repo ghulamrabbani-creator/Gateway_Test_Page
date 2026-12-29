@@ -1,6 +1,10 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { isLiveMoney } from '@/lib/env';
+
+// R35: capture, void and refund use the Callback URL set under New transaction → More options
+const savedCallback = () => { try { return JSON.parse(localStorage.getItem('ts_settings') || '{}').callbackUrl || undefined; } catch { return undefined; } };
 
 export default function OrderActions({ env, gateway = 'Geidea', refId, currency, detailed, authorized, captured, refunded, amount }) {
   const router = useRouter();
@@ -11,12 +15,12 @@ export default function OrderActions({ env, gateway = 'Geidea', refId, currency,
 
   async function act(type, amt) {
     let confirmed = false;
-    if (env === 'production' && (type === 'refund' || type === 'void')) {
-      confirmed = window.confirm(`${type === 'refund' ? `Refund ${currency} ${Number(amt).toFixed(2)}` : 'Void'} on ${refId}?\n\nThis is Production: real money on ${gateway}.`);
+    if (isLiveMoney(env) && (type === 'refund' || type === 'void')) {
+      confirmed = window.confirm(`${type === 'refund' ? `Refund ${currency} ${Number(amt).toFixed(2)}` : 'Void'} on ${refId}?\n\nThis is ${env === 'staging' ? 'Staging, connected to the live gateway' : 'Production'}: real money on ${gateway}.`);
       if (!confirmed) return;
     }
     setBusy(type); setMsg(null);
-    const r = await fetch(`/api/orders/${encodeURIComponent(refId)}/action`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, amount: amt, confirmed }) });
+    const r = await fetch(`/api/orders/${encodeURIComponent(refId)}/action`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, amount: amt, confirmed, callbackUrl: savedCallback() }) });
     const j = await r.json().catch(() => ({}));
     setBusy('');
     setMsg(r.ok ? { tone: j.ok ? 'good' : 'bad', text: j.summary } : { tone: 'bad', text: j.error });

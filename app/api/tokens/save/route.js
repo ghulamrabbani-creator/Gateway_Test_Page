@@ -9,13 +9,13 @@ import { shortId } from '@/lib/crypto';
 export async function POST(req) {
   try {
     const user = requireUser();
-    const { env = 'test', currency = 'AED', usage = 'CIT' } = await req.json();
+    const { env = 'test', currency = 'AED', usage = 'CIT', callbackUrl } = await req.json();
     await assertEnvAllowed(user, env);
     const cfg = await getConfig();
     const ref = `SC-${shortId()}-${Math.floor(Date.now() / 1000)}`;
     await db().from('orders').insert({ ref, env, operation: 'SaveCard', amount: 0, currency, options: { saveCard: usage.toLowerCase().replace('+', ''), standalone: true }, created_by: user.user });
     await db().from('tokens').insert({ env, usage, source: 'standalone', order_ref: ref, created_by: user.user });
-    const r = await saveCardSession({ env, ref, currency, baseUrl: baseUrlFrom(req, cfg), user });
+    const r = await saveCardSession({ env, ref, currency, baseUrl: baseUrlFrom(req, cfg), callbackUrl, user });
     const sessionId = r.json?.session?.id;
     if (!r.ok || !sessionId) {
       await db().from('tokens').update({ status: 'FAILED' }).eq('order_ref', ref);

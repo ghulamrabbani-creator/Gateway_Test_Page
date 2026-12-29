@@ -9,7 +9,7 @@ import { shortId } from '@/lib/crypto';
 export async function POST(req) {
   try {
     const user = requireUser();
-    const { env = 'test', tokenId, agreementId, agreementType = 'Unscheduled', amount, currency = 'AED', operation = 'Pay', confirmed } = await req.json();
+    const { env = 'test', tokenId, agreementId, agreementType = 'Unscheduled', amount, currency = 'AED', operation = 'Pay', confirmed, callbackUrl } = await req.json();
     await assertEnvAllowed(user, env);
     if (!tokenId || !agreementId) throw new HttpError(400, 'Token ID and agreement ID are both needed for an MIT.');
     await assertTokenUse(user, tokenId);
@@ -19,7 +19,7 @@ export async function POST(req) {
     const cfg = await getConfig();
     const order = { ref: `MIT-${shortId()}-${Math.floor(Date.now() / 1000)}`, env, operation: operation === 'PreAuthorize' ? 'PreAuthorize' : 'Pay', amount: Math.round(Number(amount) * 100) / 100, currency, token_id: tokenId, agreement_id: agreementId, agreement_type: agreementType, options: { mit: true, auth: 'none' }, created_by: user.user };
     await db().from('orders').insert(order);
-    const { session, pay } = await mitCharge({ env, order, tokenId, agreementId, agreementType, baseUrl: baseUrlFrom(req, cfg), user });
+    const { session, pay } = await mitCharge({ env, order, tokenId, agreementId, agreementType, baseUrl: baseUrlFrom(req, cfg), callbackUrl, user });
     const last = pay || session;
     const o = extractOrder(last.json);
     if (o) await syncOrder(order.ref, o);

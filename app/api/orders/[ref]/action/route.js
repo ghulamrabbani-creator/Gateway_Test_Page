@@ -64,7 +64,7 @@ export async function POST(req, { params }) {
     const row = await getOrderRow(decodeURIComponent(params.ref));
     if (!row) throw new HttpError(404, 'Order not found');
     await assertEnvAllowed(user, row.env);
-    const { type, amount, confirmed } = await req.json();
+    const { type, amount, confirmed, callbackUrl } = await req.json();
     if (type === 'capture') await assertProdAmount(row.env, amount);
     if (type === 'refund' || type === 'void') assertConfirmed(row.env, confirmed, type === 'refund' ? 'A refund' : 'A void');
     if (row.route === 'mpgs') return Response.json(await mpgsAction(row, type, amount, user));
@@ -79,10 +79,11 @@ export async function POST(req, { params }) {
       return Response.json({ ok: r.ok, summary: `Fetched: ${head?.value || r.status}` });
     }
     if (!current.geidea_order_id) throw new HttpError(400, 'Geidea has no order for this reference yet.');
+    const cb = callbackUrl || row.options?.callbackUrl; // R35: this browser's Callback URL, else the one the order was created with
     let r;
-    if (type === 'capture') r = await capture(row.env, current.geidea_order_id, amount, baseUrl, row.ref, user);
-    else if (type === 'void') r = await voidOrder(row.env, current.geidea_order_id, baseUrl, row.ref, user);
-    else if (type === 'refund') r = await refund(row.env, current.geidea_order_id, amount, baseUrl, row.ref, user);
+    if (type === 'capture') r = await capture(row.env, current.geidea_order_id, amount, baseUrl, row.ref, user, cb);
+    else if (type === 'void') r = await voidOrder(row.env, current.geidea_order_id, baseUrl, row.ref, user, cb);
+    else if (type === 'refund') r = await refund(row.env, current.geidea_order_id, amount, baseUrl, row.ref, user, cb);
     else throw new HttpError(400, 'Unknown action');
     const head = responseInsights({ status: r.status, res_body: r.json, error: r.error }).find((x) => x.key === 'code' || x.key === 'decline' || x.key === 'outcome') || {};
     await refreshFromGeidea({ ...row, geidea_order_id: current.geidea_order_id }, user);
