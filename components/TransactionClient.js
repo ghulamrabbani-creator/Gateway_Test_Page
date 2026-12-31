@@ -546,7 +546,7 @@ export default function TransactionClient({ pub, role, tokens }) {
           </>)}
 
           {canReplay && (
-            <Field label="PGW replay" hint={pgwReplay === 'off' ? 'Normal test bench flow. Choose a preset to send the calls PGW sends for a saved token.' : `${REPLAY[pgwReplay].hint}${REPLAY[pgwReplay].verify === 'none' ? '' : ' Sends two account checks (VERIFY) to the issuer.'}`}>
+            <Field label="PGW replay" hint={pgwReplay === 'off' ? 'Normal test bench flow. Choose a preset to send the calls PGW sends for a saved token.' : `${REPLAY[pgwReplay].hint}${REPLAY[pgwReplay].verify === 'both' ? ' Sends two account checks (VERIFY) to the issuer.' : ''}`}>
               <Seg value={pgwReplay} onChange={up('pgwReplay')} options={[['off', 'Off', started], ...Object.entries(REPLAY).map(([k, v]) => [k, v.label, started])]} />
             </Field>
           )}

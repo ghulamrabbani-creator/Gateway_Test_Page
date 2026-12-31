@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { getOrderRow } from '@/lib/orders';
 import { payOrAuthorize, replayPay, verifyToken, tokenizeSession, retrieveOrder, syncMpgsOrder, patchMpgs, cardFromMpgs } from '@/lib/mpgs';
 import { assertTokenChecked } from '@/lib/tokenCheck';
-import { replayOf } from '@/lib/pgwReplay';
+import { replayOf, verifyBeforePay } from '@/lib/pgwReplay';
 import { responseInsights } from '@/lib/insights';
 
 
@@ -31,7 +31,7 @@ export async function POST(req, { params }) {
     await patchMpgs(row.ref, { payTxnId: txnId });
 
     const replay = threeDs ? replayOf(s, savedToken) : null;
-    if (replay && replay.verify !== 'none') await verifyToken({ env: row.env, order: row, token: savedToken, when: 'before PAY', user });
+    if (verifyBeforePay(replay)) await verifyToken({ env: row.env, order: row, token: savedToken, when: 'before PAY', replay, user });
     const r = replay ? await replayPay({ env: row.env, order: row, txnId, replay, operation: row.operation === 'PreAuthorize' ? 'AUTHORIZE' : 'PAY', sessionId: m.sessionId, token: savedToken, authTxnId: m.authTxnId, user }) : await payOrAuthorize({
       env: row.env, order: row, txnId, user,
       operation: row.operation === 'PreAuthorize' ? 'AUTHORIZE' : 'PAY',
