@@ -1,6 +1,7 @@
 'use client';
 // R19: one Transaction page replaces Shop + Checkout. Left: the builder (context, transaction type, options for that
 // type only, folded extras). Right: the ticket (amount, what will be sent, the action, card form, 3DS and the result).
+import { REPLAY } from '@/lib/pgwReplay';
 import { isLiveMoney } from '@/lib/env';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -109,12 +110,15 @@ export default function TransactionClient({ pub, role, tokens }) {
   // R32: ask the gateway about a saved token before authentication (CIT) or the charge (MIT)
   const tokenCheck = direct && (type === 'cit' || type === 'mit') ? s.tokenCheck || 'off' : 'off';
   const checkRule = s.tokenCheckRule === 'nt' ? 'nt' : 'gateway';
+  // R36: replay PGW's saved-token sequence on MPGS
+  const canReplay = mpgs && type === 'cit' && auth === '3ds';
+  const pgwReplay = canReplay && REPLAY[s.pgwReplay] ? s.pgwReplay : 'off';
   const needsAgreement = !cybs && (saveCard === 'mit' || saveCard === 'citmit');
   const nameMode = s.merchantNameMode || (s.showMerchantName === false ? 'hide' : 'mid');
 
   // What the existing checkout APIs expect (they read token fields from settings)
   function sendSettings() {
-    const base = { ...s, tokenCheck, tokenCheckRule: checkRule, route, operation, auth, saveCard, showMerchantName: nameMode !== 'hide', merchantNameText: nameMode === 'custom' ? (s.merchantNameText || '').trim() : '', tokenId: '', mpgsToken: '', mpgsCard: '', mpgsAgreementId: '', cybsIi: '', cybsCard: '', cybsExpiry: null };
+    const base = { ...s, pgwReplay, tokenCheck, tokenCheckRule: checkRule, route, operation, auth, saveCard, showMerchantName: nameMode !== 'hide', merchantNameText: nameMode === 'custom' ? (s.merchantNameText || '').trim() : '', tokenId: '', mpgsToken: '', mpgsCard: '', mpgsAgreementId: '', cybsIi: '', cybsCard: '', cybsExpiry: null };
     if (type !== 'cit') return base;
     if (cybs) return { ...base, cybsIi: citToken, cybsCard: citCardText, cybsExpiry: citSel?.card?.expiry || null };
     if (mpgs) return { ...base, mpgsToken: citToken, mpgsCard: citCardText };
@@ -541,6 +545,12 @@ export default function TransactionClient({ pub, role, tokens }) {
             </div>
           </>)}
 
+          {canReplay && (
+            <Field label="PGW replay" hint={pgwReplay === 'off' ? 'Normal test bench flow. Choose a preset to send the calls PGW sends for a saved token.' : `${REPLAY[pgwReplay].hint}${REPLAY[pgwReplay].verify === 'none' ? '' : ' Sends two account checks (VERIFY) to the issuer.'}`}>
+              <Seg value={pgwReplay} onChange={up('pgwReplay')} options={[['off', 'Off', started], ...Object.entries(REPLAY).map(([k, v]) => [k, v.label, started])]} />
+            </Field>
+          )}
+
           {direct && (type === 'cit' || type === 'mit') && (
             <div className="opt-row">
               <Field label={type === 'cit' ? 'Token inquiry before authentication' : 'Token inquiry before the charge'} hint={{ off: 'Current flow: no inquiry.', stop: 'Asks the gateway first. If the token is not active, the order stops there and nothing is sent.', observe: 'Asks the gateway first and records the answer, then carries on whatever it says. Use it to compare the inquiry with what authentication and payment return.' }[tokenCheck]}>
@@ -663,6 +673,7 @@ export default function TransactionClient({ pub, role, tokens }) {
             <dt>Authentication</dt><dd>{tkAuth}</dd>
             {saveCard !== 'none' && (<><dt>Save card</dt><dd>{{ cit: 'For CIT', mit: 'For MIT', citmit: 'For CIT + MIT' }[saveCard]}{mpgs ? (s.mpgsTokenValue === 'mpgs' ? ', MPGS value' : ', Geidea value') : ''}{cybs ? (s.cybsSaveMode === 'tokenizeFirst' ? ', tokenize first' : ', in the payment') : ''}</dd></>)}
             {tkAgreement && (<><dt>{cybs ? 'Network txn ID' : 'Agreement'}</dt><dd className="mono">{tkAgreement}</dd></>)}
+            {pgwReplay !== 'off' && (<><dt>PGW replay</dt><dd>{REPLAY[pgwReplay].label}</dd></>)}
             {tokenCheck !== 'off' && (<><dt>Token inquiry</dt><dd>{check ? check.text : `${tokenCheck === 'stop' ? 'Stop if not active' : 'Check only'}${checkRule === 'nt' ? ', with network token' : ''}`}</dd></>)}
             {cybs && (<><dt>Decision Manager</dt><dd>{s.cybsSkipDm ? 'Skipped' : 'Runs'}</dd></>)}
             {type !== 'mit' && type !== 'save' && (<><dt>Reference</dt><dd className="mono">{mp?.ref || cy?.ref || merchantRef || 'Generated'}</dd></>)}

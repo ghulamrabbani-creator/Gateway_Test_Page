@@ -3,8 +3,9 @@
 import { requireUser, assertEnvAllowed, errorResponse, HttpError } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getOrderRow } from '@/lib/orders';
-import { payOrAuthorize, tokenizeSession, retrieveOrder, syncMpgsOrder, patchMpgs, cardFromMpgs } from '@/lib/mpgs';
+import { payOrAuthorize, replayPay, verifyToken, tokenizeSession, retrieveOrder, syncMpgsOrder, patchMpgs, cardFromMpgs } from '@/lib/mpgs';
 import { assertTokenChecked } from '@/lib/tokenCheck';
+import { replayOf } from '@/lib/pgwReplay';
 import { responseInsights } from '@/lib/insights';
 
 
@@ -29,7 +30,9 @@ export async function POST(req, { params }) {
     const txnId = `${row.operation === 'PreAuthorize' ? 'AUTH' : 'PAY'}-1`;
     await patchMpgs(row.ref, { payTxnId: txnId });
 
-    const r = await payOrAuthorize({
+    const replay = threeDs ? replayOf(s, savedToken) : null;
+    if (replay && replay.verify !== 'none') await verifyToken({ env: row.env, order: row, token: savedToken, when: 'before PAY', user });
+    const r = replay ? await replayPay({ env: row.env, order: row, txnId, replay, operation: row.operation === 'PreAuthorize' ? 'AUTHORIZE' : 'PAY', sessionId: m.sessionId, token: savedToken, authTxnId: m.authTxnId, user }) : await payOrAuthorize({
       env: row.env, order: row, txnId, user,
       operation: row.operation === 'PreAuthorize' ? 'AUTHORIZE' : 'PAY',
       sessionId: m.sessionId, token: savedToken || undefined,
@@ -57,6 +60,8 @@ export async function POST(req, { params }) {
     const o = await retrieveOrder(row.env, row.ref, user);
     if (o.json?.id) await syncMpgsOrder(row.ref, o.json);
     else await db().from('orders').update({ status: r.ok ? 'Success' : 'Failed', detailed_status: r.json?.order?.status || r.json?.response?.gatewayCode || 'Failed', last_order: r.json }).eq('ref', row.ref);
+    // A VERIFY that passed leaves the MPGS order VERIFIED even when the PAY was refused: do not list that as a success
+    if (replay && !r.ok) await db().from('orders').update({ status: 'Failed', detailed_status: 'Failed' }).eq('ref', row.ref);
     return Response.json({ ok: r.ok, insights: responseInsights({ status: r.status, res_body: r.json, error: r.error }), token: tok?.json?.token || null });
   } catch (e) {
     return errorResponse(e);

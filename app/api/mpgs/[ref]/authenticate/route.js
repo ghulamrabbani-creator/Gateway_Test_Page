@@ -3,8 +3,9 @@
 import { requireUser, assertEnvAllowed, errorResponse, HttpError } from '@/lib/auth';
 import { getConfig, baseUrlFrom } from '@/lib/config';
 import { getOrderRow } from '@/lib/orders';
-import { initiateAuth, authenticatePayer, patchMpgs, clientIp } from '@/lib/mpgs';
+import { initiateAuth, authenticatePayer, verifyToken, patchMpgs, clientIp } from '@/lib/mpgs';
 import { assertTokenChecked } from '@/lib/tokenCheck';
+import { replayOf } from '@/lib/pgwReplay';
 import { responseInsights } from '@/lib/insights';
 
 export async function POST(req, { params }) {
@@ -19,10 +20,14 @@ export async function POST(req, { params }) {
     const token = m.savedToken || undefined;
     const agreement = row.agreement_id ? { id: row.agreement_id, type: String(row.agreement_type || 'Unscheduled').toUpperCase() } : undefined;
 
+    const replay = replayOf(row.options, token);
+
     if (step === 'initiate') {
+      // R36: PGW goes on after this VERIFY whatever it says, so the replay does too; the answer is in the API log
+      if (replay && replay.verify !== 'none') await verifyToken({ env: row.env, order: row, token, when: 'before 3DS', user });
       const authTxnId = `3DS-${Date.now().toString(36)}`;
       await patchMpgs(row.ref, { authTxnId, authResult: null });
-      const r = await initiateAuth({ env: row.env, order: row, authTxnId, sessionId: m.sessionId, token, agreement, user });
+      const r = await initiateAuth({ env: row.env, order: row, authTxnId, sessionId: m.sessionId, token, agreement, replay, user });
       const rec = r.json?.response?.gatewayRecommendation;
       await patchMpgs(row.ref, { initiate: { result: r.json?.result, recommendation: rec, gatewayCode: r.json?.response?.gatewayCode, version: r.json?.authentication?.version } });
       return Response.json({ ok: r.ok, recommendation: rec, html: r.json?.authentication?.redirect?.html || '', methodSupported: r.json?.authentication?.['3ds2']?.methodSupported, insights: responseInsights({ status: r.status, res_body: r.json, error: r.error }) });
@@ -31,7 +36,7 @@ export async function POST(req, { params }) {
     if (step === 'authenticate') {
       if (!m.authTxnId) throw new HttpError(400, 'Run initiate first.');
       const redirectResponseUrl = `${baseUrlFrom(req, await getConfig())}/api/mpgs/3ds-return?ref=${encodeURIComponent(row.ref)}&n=${m.nonce}`;
-      const r = await authenticatePayer({ env: row.env, order: row, authTxnId: m.authTxnId, sessionId: m.sessionId, token, agreement, redirectResponseUrl, browser, ip: clientIp(req), user });
+      const r = await authenticatePayer({ env: row.env, order: row, authTxnId: m.authTxnId, sessionId: m.sessionId, token, agreement, redirectResponseUrl, browser, ip: clientIp(req), replay, user });
       const authStatus = r.json?.transaction?.authenticationStatus || r.json?.order?.authenticationStatus;
       const rec = r.json?.response?.gatewayRecommendation;
       const challenge = authStatus === 'AUTHENTICATION_PENDING';

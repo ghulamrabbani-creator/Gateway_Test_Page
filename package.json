@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "test:insights": "node --no-warnings scripts/test-insights.mjs",
+    "test:replay": "node --no-warnings scripts/test-replay.mjs",
     "test:mcc": "node --no-warnings scripts/test-mcc.mjs",
     "test:payglocal": "node --no-warnings scripts/test-payglocal.mjs"
   },
